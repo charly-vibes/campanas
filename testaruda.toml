@@ -1,0 +1,12 @@
+# testaruda configuration
+
+[adapters]
+# Default adapter when no extension matches
+default = "testaruda-adapter-python"
+
+[adapters.extensions]
+# Map file extensions to adapter binaries.
+".py" = "testaruda-adapter-python"
+".rs" = "testaruda-adapter-rust"
+".ts" = "testaruda-adapter-typescript"
+".sh" = "testaruda-adapter-shell"

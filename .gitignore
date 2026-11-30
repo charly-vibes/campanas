@@ -12,3 +12,4 @@ whisper-failures.txt
 .beads/hooks/*.backup
 .testaruda/
 .pretender/
+.espectacular/state/
