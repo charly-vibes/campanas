@@ -2,6 +2,10 @@ target/
 node_modules/
 __pycache__/
 *.pyc
-.beads/
+.beads/*
+!.beads/issues.jsonl
+!.beads/config.yaml
+!.beads/hooks/
+.beads.gate.lock
 .wai/cache/
 whisper-failures.txt
