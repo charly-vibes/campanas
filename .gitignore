@@ -9,3 +9,4 @@ __pycache__/
 .beads.gate.lock
 .wai/cache/
 whisper-failures.txt
+.beads/hooks/*.backup
