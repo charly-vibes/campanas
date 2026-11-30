@@ -1,0 +1,119 @@
+#+title: Deployment failure census — local evidence (pi + omp, 2026-11)
+#+date: 2026-11-30
+#+source: 2785 sessions in 2026-11 (omp 2067, pi 718), scanned via terapia
+#+sibling: pinky dossier ~deployment-failure-census~ (ledger/topics/deployment-failure-census.org)
+
+* Method
+
+Terapia-indexed pi and omp conversations from 2026-11. Deployment-active work
+concentrated in the =at/*= product repos (bogart 363 sessions, catherine 294,
+vandelay 82, aleandro 81) plus charly-vibes tool releases (tambor, vampiro,
+specodelic, ddl, kaya, gently). Deep-dived the nine deployment-titled sessions
+with the highest tool-error counts; extracted refusal guards, hardening commits,
+and knowledge entries ("whisper facts") that each encode one survived failure.
+Each failure below names its live witness.
+
+* Failure census (local, empirical)
+
+Every entry was either a real incident or a guard written *because* the
+incident class was judged reachable. Grouped by the machine that should own it.
+
+** A. Version / artifact identity
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| A1 | Release built from uncommitted or stale tree; artifact digest doesn't match any pushed commit | bogart ~release_apply~ expected-base check | build machine requires clean tree == declared commit |
+| A2 | ~.pretender/history~ baseline was a partial-scope run → full-tree scan saw all 53 findings as "new"; gate verdicts masked | bogart-j6j7 session ("release apply pipeline masking") | gate report must carry scope + digest of what it ran against |
+| A3 | Pinned release fixture values drift from served row field names (~observation_date~ correction mid-release) | vandelay 0k5 session | pin read travels in artifact; checked read-only before flip |
+| A4 | Exec bit lost in published tarballs | ddl DDL-3av (verified exec bit in published tarballs) | artifact manifest records modes; post-pack verify |
+
+** B. Gate / verification
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| B1 | Gate "green" from an empty gate set (vacuous truth) | bogart design D7: declared gate set never empty, always names suite gate | non-empty gate manifest requirement |
+| B2 | Meter that always exits 0 counted as a gate | bogart D7 | gate = exit-status carrier + named expectation, not a print |
+| B3 | Required check that is red blocks every merge, so a green one "cannot exist" — CI landed in report mode first | bogart D8 | sequence: report mode → required flip on suite-green |
+| B4 | AGENTS.md claimed pre-push runs full suite; lefthook actually runs only ah-check + bd | vampiro-mzw session, noted "honestly" | declared gates extracted from config, not prose; diff prose vs config |
+| B5 | Corpus-dependent gates can't run in CI (24 GB corpus); run as post-apply gates instead | bogart Risks | machine placement declared per gate: ci / box-post-apply |
+
+** C. State / concurrency
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| C1 | Two operators (or operator + publish timer) race the symlink flip | bogart design, lock section | exclusive release-path lock, bounded wait, holder named |
+| C2 | Concurrent base flip hides between check and install | bogart-crao hardening 2026-11-27: expected-base checked twice, second under lock | check-under-lock invariant |
+| C3 | Bare ~git push~ raced interactive force-pushes during scheduled snapshot | kaya-io6: rebase+retry loop for scheduled pushes | push = rebase-then-push loop with fast-forward precondition |
+| C4 | Non-fast-forward push rejected (~git push~ status 128, "Note about fast-forwards") | multiple sessions 2026-11-24 | same as C3 |
+| C5 | A failed apply recorded as ~restored~ became restorable state — rollback scan then trusted a garbage directory | bogart-crao: outcome=failed never restored; ~.apply-failed~ marker skipped by scan | outcome taxonomy closed: failed / restored / refused / noop only |
+
+** D. First deploy / bootstrap
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| D1 | Flip refuses on first deploy: "no live symlink"; bootstrap undocumented → documented flow dead-ends | vandelay EDGE-001 | bootstrap machine: explicit first-deploy path (stage → symlink → enable) |
+| D2 | First apply "changes how the box is deployed" — untested transition to production topology | bogart Risks: first apply is a rehearsal under transient unit, no flip | rehearsal state before live flip |
+
+** E. Config / environment drift
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| E1 | Config digest preflight requires a file at a path the documented install flow never creates; operative unit never digest-checked | vandelay CORR-001 | digest table == install table, single source |
+| E2 | First apply shipped deploy config naming fewer sources than the corpus holds; server refused only *after* the flip | bogart release_scope_preflight.py origin | scope preflight read-only, before any change |
+| E3 | Runbook stale vs live box (gateway already registered; docs said "pending operator act") | vandelay DOC-001 (live ssh probe) | doc state derived from probe, not prose |
+| E4 | Remotely-managed config (tunnel ingress) also carrying a digest = contradiction | bogart apply: refuses remotely-managed ∩ digest-carrying | closed classification: carried-digest or remotely-managed, never both |
+
+** F. Publish / registry (crates.io, npm, homebrew)
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| F1 | crates.io 403 without User-Agent header | catherine REL session, whisper fact | declared request contract per registry |
+| F2 | Dry-run registry-resolution failure = publish-order problem, not manifest defect | catherine whisper fact | publish order machine: topo-order of intra-workspace deps |
+| F3 | New published crate missing version pin on intra-workspace deps → resolution failure | catherine whisper fact ("every new published crate needs a version pin") | manifest lint before publish |
+| F4 | New crate missing from release.yml publish-list → never published | catherine whisper fact | registry: workflow publish-list extracted from workspace members, diffed |
+| F5 | Stale npm token; rotation pending | tambor session journal | credential freshness check in preflight |
+| F6 | Tag-triggered publish workflow is the only path — forgetting the tag = no deploy | tambor (publish path = tag-triggered) | tag machine: version bump ↔ tag ↔ workflow chained |
+| F7 | ~cargo update --precise~ needed to pin transitive dep during release | ddl whisper fact | lockfile invariant check pre-publish |
+| F8 | Version-drift between published binary and crate (binary size audit loop) | specodelic REL session | single version stamp across artifacts |
+
+** G. Runtime / post-apply
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| G1 | Release "healthy" but incompatible with served corpus — liveness alone wouldn't catch | bogart: post-apply = liveness AND pinned cited read | two-part post check; restore fires on either |
+| G2 | Pinned read broken by query-syntax characters in id/version | bogart-crao: URL-encoding fix | preflight validates pinned-read.json read-only |
+| G3 | Hung apply holds lock forever | bogart: bounded wait; exhausted wait = failed check → restore | bounds on every wait |
+| G4 | Disk below reserve mid-apply | bogart: refuse below 16 GiB reserve; prune keeps 3 | resource precondition, measured before prune |
+| G5 | Partial tree wins prune's newest-three sort (epoch-0 artifacts, tie lottery) | bogart-crao: touch $DEST after install; real mtimes | ordering by observable state, not construction artifacts |
+| G6 | systemd publish unit PATH/credentials unpinned | bogart commit c93eabe "pin the publish unit's PATH and MCP credentials" | unit env declared in repo, not inherited |
+| G7 | Gateway registered but declared surface unreachable (recorded in ticket, invisible in docs) | vandelay-2lg note | cross-machine consistency check: gateway config vs surface registry |
+
+** H. Process / bookkeeping
+
+| # | Failure | Witness | Preventable by |
+|---+---------+---------+----------------|
+| H1 | bd mutations without export → stale issues.jsonl (source of truth violation) | vampiro session gotcha | export as part of the mutation machine, not a manual step |
+| H2 | Attempt record missing or unbounded | bogart D9: append-only releases.jsonl; keep refusals forever | record machine: append per attempt |
+| H3 | Authorization recorded as boolean, not identity | bogart D9: authorization is an identifier | approval = identifier in record |
+| H4 | Duplicate/byte-identical handoff appends (churn) | specodelic REL session | append machine: dedupe check |
+| H5 | Deploy docs generated from assumptions, then contradicted by a live probe | vandelay session (ssh probe corrected the doc) | docs derived from probe state |
+
+* Shape of the evidence
+
+- The mature systems (bogart) converged on the same five moves per failure:
+  *refuse before any mutation*, *check under lock*, *bounded wait*, *restore on
+  failed post-check*, *append one record per attempt*.
+- The young systems (vandelay) fail exactly where bogart already hardened:
+  bootstrap (D1), digest/install mismatch (E1), stale docs (E3).
+- Registry-side failures (F*) are all *declaration vs reality* mismatches:
+  the thing that ships is not the thing the config declared.
+- 43 distinct failure witnesses across 8 machine families; none required
+  machine-learning to prevent — all reduce to declared preconditions + refusal.
+
+* Next
+
+- Industry survey (pinky ~deployment-failure-census~): extend this census with
+  published post-mortems (SRE books, CHAOSS, CNCF, vendor postmortems), same
+  S/P/N verdict shape as wild's integration-failures census.
+- Feed the census into docs/design/parallel-deployment-machines.md: each failure
+  becomes either a guard (precondition on a transition) or a machine (own state).
