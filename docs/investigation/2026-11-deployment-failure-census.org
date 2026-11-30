@@ -36,6 +36,7 @@ incident class was judged reachable. Grouped by the machine that should own it.
 | B3 | Required check that is red blocks every merge, so a green one "cannot exist" — CI landed in report mode first | bogart D8 | sequence: report mode → required flip on suite-green |
 | B4 | AGENTS.md claimed pre-push runs full suite; lefthook actually runs only ah-check + bd | vampiro-mzw session, noted "honestly" | declared gates extracted from config, not prose; diff prose vs config |
 | B5 | Corpus-dependent gates can't run in CI (24 GB corpus); run as post-apply gates instead | bogart Risks | machine placement declared per gate: ci / box-post-apply |
+| B6 | Pre-commit gate ran, failed (missing tool configs, exit 1), and the commit proceeded anyway — the global lefthook shim chain swallowed the exit code | campanas init session 2026-11-30: ah-check + testaruda-config failed on 42646f0's parent commit, commit landed | gate enforcement is a transition guard (refuse), not an observation; chain must propagate refusals |
 
 ** C. State / concurrency
 
@@ -107,7 +108,7 @@ incident class was judged reachable. Grouped by the machine that should own it.
   bootstrap (D1), digest/install mismatch (E1), stale docs (E3).
 - Registry-side failures (F*) are all *declaration vs reality* mismatches:
   the thing that ships is not the thing the config declared.
-- 43 distinct failure witnesses across 8 machine families; none required
+- 44 distinct failure witnesses across 8 machine families; none required
   machine-learning to prevent — all reduce to declared preconditions + refusal.
 
 * Next
