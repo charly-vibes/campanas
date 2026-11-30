@@ -1,0 +1,9 @@
+plugins = []
+
+[project]
+name = "campanas"
+version = "2026.11.17"
+description = ""
+tool_commit = "f1a3181"
+
+[llm]
