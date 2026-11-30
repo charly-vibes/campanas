@@ -1,0 +1,26 @@
+# lefthook.yml — hard gates for campanas (ah, testaruda, bd).
+#
+# The global core.hooksPath (~/.git-hooks) is the user's lefthook shim and
+# chains to this config at runtime — no tool may claim core.hooksPath or
+# write .git/hooks directly (suite standard, see specodelic/lefthook.yml).
+# The same gates run in CI via `just ci` (exactly one entry point per repo).
+
+pre-commit:
+  parallel: true
+  commands:
+    # <!-- AH:START -->
+    ah-check:
+      run: ah check
+    # <!-- AH:END -->
+    testaruda-config:
+      run: testaruda doctor
+
+pre-push:
+  # Full gate before pushing — same command CI runs (single entry point).
+  commands:
+    ah-check:
+      run: ah check
+    # Export invariant: .beads/issues.jsonl must be fresh AND committed. Re-export,
+    # then fail the push if the committed copy drifted (agent forgot to commit it).
+    bd-export-fresh:
+      run: bd export -o .beads/issues.jsonl >/dev/null && git diff --exit-code -- .beads/issues.jsonl || (echo 'bd export drifted — commit the fresh .beads/issues.jsonl first' && exit 1)

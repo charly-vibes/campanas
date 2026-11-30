@@ -10,3 +10,5 @@ __pycache__/
 .wai/cache/
 whisper-failures.txt
 .beads/hooks/*.backup
+.testaruda/
+.pretender/

@@ -143,3 +143,22 @@ Deployment management for the charly-vibes / dulce-de-leche ecosystem.
   results land in `docs/investigation/` with S/P/N verdicts (wild shape).
 - **Conventions:** notes in `.org`; every commit references a beads id or an
   open work-item path; `no-db: true` for beads (export invariant above).
+
+<!-- DDL:START -->
+
+## dulce-de-leche (ddl v0.10.0)
+
+Orchestrator for the charly-vibes tool ecosystem. Run `ddl init` to
+install and configure all tools. Run `ddl status` for a health overview.
+
+Commands:
+- init     Bootstrap the toolset
+- install  Install a single tool
+- status   Show health overview
+- doctor   Run diagnostics
+- version  Show versions
+- upgrade  Update tools
+- migrate  Migrate configs
+- scope    Show active .ddl/
+
+<!-- DDL:END -->
