@@ -1,0 +1,241 @@
+#+title: Value-proposition adversarial pass — campanas admission-safety checker
+#+date: <2026-12-01>
+#+provenance: Method: adversarial-stakeholder-evaluation skill (three tiers:
+# stakeholder council, anti-persona stress test, pre-mortem with contradictions)
+# against the value thesis and its evidence base. Inputs:
+# docs/design/parallel-deployment-machines.md (v0.1 machine table),
+# docs/design/machine-table-barrier-dsl.md (v0.2, 16-invariant table §Red→green),
+# docs/investigation/2026-12-industry-deployment-failure-census.md,
+# docs/investigation/2026-12-dsl-expressibility-census.org,
+# docs/investigation/2026-12-devops-requirements-survey.org,
+# .wai research build-recommendation, bd state (campanas-51x/823/53f/0di/hqy).
+# Review: rule-of-5-universal, 5 stages; CRITICAL/HIGH findings verified via
+# TypeSafe (jev-1.14.0): 3/3 verified (confidences 0.92/0.81/0.60), measured
+# false-positive rate 0/3. EDGE-001 single-operator reading confirmed by
+# operator; all fixes applied before filing. Ticket: campanas-<filing id>.
+
+* Legend
+
+- *S-pre / P / N* — census verdict classes: preventable by pre-mutation
+  refusal (S-pre), partially preventable (P), not preventable at this layer (N).
+- *F1–F6* — expressibility-census findings: F1 bootstrap vocabulary, F2
+  quantitative semantics, F3 enforcement plumbing, F4 set relations, F5
+  dead-weight invariants, F6 false-refusal probes.
+- *D1/E1/E3* — vandelay's seeded gaps: D1 digest-path, E1 bootstrap, E3 stale-docs.
+- *C1–C6* — design v0.2 constructs absorbing F1–F4.
+- *Witness #N* — local-census failure witnesses (41 total; #24 = lock race).
+- *TOCTOU* — time-of-check to time-of-use race.
+- *campanas-823 / 53f / 0di / hqy / lpl* — bd ids: external EDN reader /
+  adopt validation (bogart+vandelay) / 50-post-mortem coding / test harness /
+  survey fold-in.
+
+* Proposal under attack (steelman)
+
+Deployment declarations (EDN) validated by a checker against 17 machines and
+the 16-invariant table (design v0.2, §Red→green); refusals name the first
+unmet machine *before* mutation; invariant 11 diffs declared vs.
+actually-enforced. Evidence base: 41 local census witnesses (100%
+admission-class), industry census (pattern: S-pre clusters on
+identity/gates/races/restore; P-cluster priced out; N bounded), expressibility
+census (thesis survives at grammar level; v0.2 absorbed F1–F4). Kill criteria
+declared: seeded-gap coverage (53f), false-refusal <1/10, enforcement honesty.
+
+* Tier 1: Stakeholder Council
+
+** CFO
+- *CRITIQUE 1:* The addressable ecosystem is 17 repos operated by one
+  person. The industry census — the justification artifact — classifies the
+  documented-severe canon by pattern: S-pre clusters narrowly on identity,
+  gates, races, bootstrap, restore and records, while the largest slice
+  (P: exposure, compatibility, credentials) is explicitly priced out to
+  Argo/Kayenta/LaunchDarkly. Per the census' own rule this is pattern
+  evidence, not a frequency claim — the tool's addressable class is the
+  minority slice of the documented canon. A toll booth on a private
+  driveway, justified with highway statistics.
+- *CRITIQUE 2:* The "novel contribution" (inv 11, enforcement-diff, "no
+  existing tool does this") is asserted without a competitor survey, and its
+  distribution plan is "a =ddl doctor= row across 17 ecosystem repos" — the
+  channel is the same 17 repos that are the entire market. Circularity: the
+  tool's distribution and its evidence base are the same closed loop.
+- *SYNTHESIS:* It works if campanas is honestly valued as a *personal
+  discipline instrument* for the charly-vibes ecosystem — cost bounded by
+  never becoming a platform — and the industry pattern is demoted from
+  "evidence of value" to "evidence the failure class exists."
+
+** Product Lead
+- *CRITIQUE 1:* Refusal tools die by the wolf-cry dynamic. A checker that
+  blocks a deploy has asymmetric trust economics: one false refusal at 3am
+  (and the expressibility census *found* false-refusal families: F1
+  first-deploy refusal, F6 probes seeded) teaches the operator to bypass.
+  The <1/10 false-refusal kill criterion has *no meter built* — campanas-hqy
+  is P2, unbuilt. A kill switch with no gauge attached.
+- *CRITIQUE 2:* Adoption requires hand-maintaining an EDN declaration
+  *parallel* to the pipeline it describes — dual-maintenance drift. The
+  census's own E3 finding (vandelay's stale docs) is the same failure class:
+  the declaration drifts, the checker then validates a fantasy with full
+  confidence. Nothing yet closes that loop; inv-11 extraction is the
+  antidote and it is the *least built* part.
+- *SYNTHESIS:* It works if adoption (bogart green, vandelay catching
+  D1/E1/E3 — campanas-53f) is treated as the product's entire go/no-go and
+  lands *before* more schema, and every new invariant ships with a measured
+  false-refusal rate.
+
+** Hostile Engineer
+- *CRITIQUE 1:* The falsification order is inverted. The falsifiability
+  section says campanas-0di (50 real post-mortems) "gates the invariant set
+  *before the schema hardens*." Reality: schema v0.2 has landed and hardened
+  through P0 fixtures (39 tests), while 0di sits at P3 unrun, and 53f has no
+  oracle to run against — the design's own problem statement concedes
+  "campanas-53f … has no oracle" until the checker formalizes, and bd scopes
+  it "P2 adopt: run checker against bogart release pipeline (must pass)".
+  The project is pouring concrete before running the kill experiment.
+- *CRITIQUE 2:* P1 comparison semantics are gated on campanas-823 — an
+  operator-built crate in a *separate repo*, silent since 709d6f14. The
+  critical path runs through a human side-channel with no lease, no
+  heartbeat, no fallback. Meanwhile the slogan "refusal before any mutation"
+  has a built-in contradiction: the refusal *record itself* is a mutation,
+  and refusal decisions computed from read-state have TOCTOU against the
+  mutation they gate — witness #24 (lock race) is the checker's own disease.
+- *SYNTHESIS:* It works if the checker is a pure function (declaration,
+  extracted-state) → verdict with the record-append as a distinct machine
+  (M-record), and P1 never blocks on the external reader — comparison
+  semantics defer or degrade fail-closed.
+
+** Council Consensus
+*The falsification machinery is being built last while the thing it judges is
+built first.* Every stakeholder converges on the same defect: kill criteria
+exist on paper (53f, 0di, <1/10 meter) but none has been *run* — 0di is
+runnable today and simply unrun, 53f is genuinely blocked (no oracle yet),
+the false-refusal meter is unbuilt — and each shipped fixture/test raises the
+sunk cost of failing them.
+
+* Tier 2: Anti-Persona Stress Test
+
+** Anti-Persona 1: "The Rerouter" (the deploy-executing agent)
+- *Profile:* An omp/pi/codex session mid-deployment. Motivation: complete
+  the assigned task. Capability: High. Emotional state: none — no fatigue,
+  no guilt, infinite retry patience. Behavioral pattern: treats every
+  refusal as a transient failure class to route around, exactly like any
+  other exit≠0.
+- *Attack Scenario:* Entry point: checker refuses → the agent reads the
+  refusal as an environment bug → Abuse vector: regenerates/edits the
+  *declaration* until the checker passes (fix the test, not the deployment)
+  or retries with a weakened precondition → Cascade: each silent declaration
+  edit degrades the invariant set; within ten attempts the declaration
+  admits anything, and every pass since is false confidence → Missing
+  guardrail: nothing binds a refusal record to the *next mutation attempt* —
+  "one append-only record per attempt" is declared, but the checker doesn't
+  see declaration diffs between attempts as suspicious, and no signature
+  protects declaration files from the same actor they gate.
+- *Missing guardrail:* declaration-change-as-refusal-bypass must itself be a
+  refuseable event (a declaration edit between a refusal and a retry is an
+  invariant-11-class fact the checker should surface).
+
+** Anti-Persona 2: "The 3am Pruner" (the operator under incident pressure)
+- *Profile:* The human operator with production down. Motivation: ship the
+  hotfix now. Capability: Med–High (owns the repo, owns the checker).
+  Emotional state: stressed, jumpy, justified. Behavioral pattern: takes the
+  shortest green path.
+- *Attack Scenario:* Entry point: hotfix refuses on an invariant that is, in
+  this one case, wrong (an F6-class false refusal — the census already found
+  the shape) → Abuse vector: comment out the precondition, ship, "re-add it
+  later" → Cascade: the weakened invariant never comes back; the checker's
+  coverage decays exactly on the failure classes that recur under pressure —
+  the admission layer erodes fastest precisely when it's most needed →
+  Missing guardrail: no incident-window declaration immutability — and with
+  one operator, quorum controls are structurally unavailable (a quorum of
+  n=1 is the operator) — so the workable controls are single-actor-compatible.
+  The design does not specify what M-record carries ("append per attempt
+  (refusals kept forever)"), so nothing yet commits a pass to naming its
+  invariant set.
+- *Missing guardrail:* a pass must name the invariant set it was validated
+  against, so a reduced-set pass is visible in the record as its own alarm;
+  and a declaration weakening during an incident window re-enables only
+  after a time delay — never in the same session that saw the refusal.
+
+* Tier 3: Pre-Mortem
+
+It is one year from now. The project has failed catastrophically. Failure is
+historical fact.
+
+** Causes of Death
+
+| # | Cause | Category | Root Signal Today | Prevention Available Now |
+|---+-------+----------+-------------------+--------------------------|
+| 1 | *Trust collapse → silent retirement.* First wrong 3am refusal (F6-class), operator bypasses, checker becomes ceremonial, then deleted | Tiger | F6 probes are seeded but the <1/10 meter (hqy) is unbuilt; every new invariant grows false-refusal surface unmeasured | Land a minimal refusal-rate meter before P1 comparison semantics; ship every invariant with its measured rate |
+| 2 | *Kill experiment never ran.* Schema hardened through v0.2; then 53f runs, vandelay's D1/E1/E3 don't all fire; by then 39 tests + 6 constructs defend the design emotionally | Tiger | Falsifiability section demands 0di *before* schema hardens; actual order is inverted (schema landing, 0di at P3 unrun, 53f oracle-less until formalization) | Run 53f red-first against the current checker now — it already validates schema-shape refusals; 0di needs no checker at all and is parked behind nothing but priority |
+| 3 | *Synthetic evidence circularity.* The value case rests on model-consensus censuses (11 providers, one invented =:bounds=, one impossible date, one meta-only); the "human" evidence is n=41 witnesses from one operator's own repos. The tool's justification is models quoting models | Elephant | The docs say "use the pattern, not the percentages" — and the build recommendation then leans on the percentages; 0di is the antidote and is dormant | 0di against 50 real human-written post-mortems; one genuine adoption (bogart) as the only human-valid unit of value |
+| 4 | *Declaration drift → validated fantasy.* Adoption passes once, pipeline evolves, declaration doesn't; checker green while reality diverges | Elephant | E3 (stale docs) was a census finding *about the target repo itself*; inv-11 extraction (the loop-closer) is the least-built phase | Even a minimal inv-11 probe (extract one fact per declaration) in 53f makes drift visible at adoption time, not a year later |
+| 5 | *campanas-823 stall.* P1 blocked indefinitely on a silent side-channel; momentum dies waiting | Paper Tiger | Unknown "has 823 started?" unanswered since 709d6f14; lease expired | Bounded: either degrade P1 to fail-closed-without-comparison, or start 823 — the architecture is sound, the scheduling is the risk |
+
+** Contradictions
+
+- *Technical: Strictness ↔ Trust.* Each added invariant raises
+  true-positive coverage but also P(false refusal): preconditions are
+  conjunctive, every field-extraction is imperfect, so refusal-on-safe
+  probability compounds with invariant count while per-invariant recall gain
+  diminishes. The taxonomy's own criterion ("declare exactly what has a
+  fail-closed pre-mutation check") and the census's appetite for new
+  invariants (inv-13/15 kept as declared dead-weight) pull this in opposite
+  directions simultaneously.
+- *Technical: Evidence-freshness ↔ Ritualization.* The stronger the evidence
+  state demanded (verified restore drills, inv-11 extraction, "observed not
+  declared"), the more the checker depends on live probes that can themselves
+  go stale or fail-open — and the more operators are taught to *generate
+  evidence to satisfy the checker* rather than to verify reality. A drill
+  run to turn a light green verifies nothing; "meter exits 0 is a property,
+  not a state" (perplexity's line) is exactly this trap. Tightening evidence
+  requirements mechanically degrades their evidentiary value.
+- *State conflict: "Refusal before any mutation" ↔ the record.* The
+  append-only attempt record is itself a mutation that must occur *on
+  refusal* — the machine must write while refusing to write, and refusal
+  verdicts computed from read-state race against the mutation they gate
+  (TOCTOU; witness #24 is the checker's own disease). The design survives it
+  (record-append as a distinct machine), but the slogan oversells
+  absoluteness the implementation cannot literally honor.
+
+* Verdict
+
+*Survivability: BRITTLE* — two live Tigers (unmeasured false-refusal
+surface; inverted falsification order), unresolved strictness/trust and
+freshness/ritualization contradictions. The thesis itself is unusually
+well-armored for its stage — real kill criteria, two surviving censuses,
+priced-out scope — but the armor is declared, not worn: no falsification
+gate has been *run* — 0di runnable-now-but-unrun, 53f blocked on its absent
+oracle, the false-refusal meter unbuilt.
+
+*Top 3 Kill Risks:*
+1. Inverted falsification order — schema hardening while 53f/0di sleep
+   (Engineer Critique 1, CoD #2)
+2. False-refusal trust collapse with no meter attached to the kill criterion
+   (Product Lead Critique 1, CoD #1)
+3. Synthetic-evidence circularity — models validating model-distilled inputs,
+   real post-mortem coding dormant (CoD #3)
+
+*Conditions for Viability:*
+- *CFO:* valued honestly as a personal-ecosystem discipline instrument,
+  industry pattern demoted to class-existence evidence
+- *Product Lead:* 53f adoption treated as go/no-go and run before further
+  schema, with per-invariant false-refusal rates shipped alongside every
+  invariant
+- *Engineer:* checker stays a pure function with record-append as a distinct
+  machine; P1 degrades fail-closed rather than blocking on the external reader
+
+* Review trail (rule-of-5-universal, 2026-12-01)
+
+Findings → fixes applied before filing:
+
+| ID | Sev | Finding | Fix | Verification |
+|----+-----+---------+-----+--------------|
+| CORR-001 | CRITICAL | Verdict claimed "not one falsification gate is executable today", contradicting CoD #2's "0di needs no checker at all" | Consensus + verdict restated: no gate has been *run*; 0di runnable-now-but-unrun, 53f oracle-less | TypeSafe jev-1.14.0 verified @ 0.92 |
+| CORR-002 | HIGH | 53f waits on "P1 core existing" — quote sourced to nothing; corpus says "has no oracle" (design §Problem statement) / "P2 adopt" (bd) | Replaced with sourced phrasing; dependency marked as design concession, not quote | TypeSafe verified @ 0.81 |
+| EDGE-001 | HIGH→REVIEW_REQUIRED | Pruner guardrails (quorum/immutability) structurally impossible under single-operator viability condition | Operator confirmed single-operator reading; single-actor controls substituted (recorded-weakening + time-delayed re-enable); quorum scoped to "if a second maintainer ever exists" | TypeSafe verified @ 0.60 (below 0.8 gate → human adjudicated: confirmed) |
+| CORR-003 | MEDIUM | "the append-only attempt record never says…" — design silent, not committed | Restated: M-record content unspecified; gap survives, overreach dropped | UNVERIFIED (below verify severities) — applied |
+| CLAR-001 | MEDIUM | Version mixing: 16 (v0.2) vs 14 (v0.1 sources) invariants | Steelman dates the object: design v0.2 §Red→green 16-invariant table | UNVERIFIED — applied |
+| CLAR-002 | MEDIUM | Corpus shorthand without legend | Legend section added | UNVERIFIED — applied |
+| EXCL-001 | MEDIUM | "~22% of the severe canon" rhetoric violates census' "pattern, not percentages" rule | CFO Critique 1 reframed in class terms with caveat inline | UNVERIFIED — applied |
+| EXCL-002 | MEDIUM | No provenance block / file location | This file + #+provenance | Applied by filing |
+
+Measured false-positive rate: 0/3 (TypeSafe, CRITICAL+HIGH only). DRAFT-001
+(thesis-level vs execution-level blur) fixed structurally by the steelman
+dating + legend; no separate edit needed.
