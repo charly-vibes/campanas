@@ -1,0 +1,136 @@
+#+title: DSL expressibility census — wild-style validation of design artifacts (DRAFT, pre-dispatch)
+#+date: 2026-12-01
+#+status: draft — prompt authored, dispatch pending (operator, via pinky/catitas)
+#+method: replication of the wild shape used by pinky ~deployment-failure-census~ and ~devops-requirements-survey~ (multi-provider dispatch → trust rubric → S/P/N coding → merged synthesis with declared caveats)
+
+* Question
+
+Design v0.1 (=docs/design/machine-table-barrier-dsl.md=) declares 17
+machines, 14 invariants, an EDN declaration schema, and a fail-closed
+reader contract. Every prior validation ran against either the *thesis*
+(industry census: S-pre/P/N over the incident canon) or the *scope
+boundary* (devops survey: R-candidates). Nobody has yet asked the
+design-artifact question directly:
+
+#+begin_quote
+Can every known deployment failure actually be WRITTEN as a declaration
+in this DSL, with a named owning machine and refusal predicate, such
+that the checker would refuse the bad state before mutation?
+#+end_quote
+
+This is the only design-stage falsification available before the
+checker exists (P1/P2): the empirical ladder (P3 probes, P4
+false-refusal rate, campanas-53f adoption) all requires a built
+checker. Gaps found now are cheap; gaps found at 53f are rewrites.
+
+* Experiment: expressibility census (blind construction task)
+
+** Prompt contract (fixes the industry census' prompt-echo weakness)
+
+The census failed to falsify by construction because the prompt asked
+an evaluation question ("is refusal the industry norm?") and providers
+agreed on famous cases from shared training data. This run asks a
+CONSTRUCTION task instead — providers must produce an artifact
+(declaration sketch) against a grammar they must read, so agreement
+without engagement is impossible.
+
+** Input given to each provider
+
+1. The EDN declaration schema fields + fail-closed reader subset
+   contract (§EDN reader of the design doc) — the grammar.
+2. The 17-machine table: names + one-line ownership each.
+3. The 14 invariants: one-liners each.
+4. The 41 local census failure witnesses as FAILURE DESCRIPTIONS
+   ONLY — machine family header and the "Preventable by" column
+   STRIPPED. That column is the design's claim (the answer key); it
+   stays with the synthesis, never enters the prompt.
+
+** Task per witness (per provider)
+
+1. Name the owning machine (one, or a join with the barrier).
+2. Write the EDN declaration sketch (data, per the pinned grammar).
+3. State the refusal predicate (what bad state it refuses, pre-mutation).
+4. Verdict:
+   - *S* — schema expresses it today; declaration above would validate.
+   - *P* — expressible only after a NAMED deferred feature
+     (states-membership, required-barrier derivation, field-ref
+     existence, barrier evaluation — the P1 defers); name it.
+   - *N* — not expressible: design gap. Name the missing machine,
+     invariant, or schema construct and why nothing composes.
+
+** Reverse pass (dead-weight detection)
+
+For each of the 14 invariants: name a real-world failure class it
+catches. An invariant with no witness across providers is either
+declared dead weight (candidate for removal in v0.2) or kept by
+explicit declaration.
+
+** Falsification bar (declared before dispatch)
+
+- Any genuine *N* on a witness the local census mapped to a declared
+  machine/invariant = the design's core coverage claim takes a hit →
+  design v0.2 diff, filed against campanas-51x.
+- Any *S* where the answer key knows the checker actually defers
+  (P1 comments in-code) = provider over-claim; scored against provider,
+  informs trust rubric.
+- Invariant left witnessless by ≥7/10 usable providers = dead-weight
+  candidate.
+
+** Scoring at synthesis (answer key applied)
+
+The stripped "Preventable by" column + the in-code P1 deferral comments
+are the scoring key, applied AFTER harvest. Verdict agreement per
+witness per provider; disagreements adjudicated against the checker
+schema module (P0 code is the tiebreaker oracle where implemented).
+
+* Dispatch mechanics (operator)
+
+1. =pinky new dsl-expressibility-census= (dossier + INDEX row).
+2. Generate the witness-only witness list from
+   =2026-11-deployment-failure-census.org= (strip headers + col 3;
+   ~just census-count~ verifies 41 survive the strip).
+3. Assemble prompt.md per the prompt contract above, house style per
+   =catitas/topics/devops-requirements-survey/prompt.md= ("host model
+   being tested — compare against, don't re-derive"; hypothesis
+   explicitly on trial; honest-answer framing).
+4. Dispatch to the usual provider set (16 last time; expect ~10 usable).
+5. catitas harvest → distill into ~cotorreo/distilled/~; synthesis
+   lands here as =2026-12-dsl-expressibility-census.org= with trust
+   rubric + caveats.
+
+* Caveats (declared up front, inherited + new)
+
+- Single-corpus inheritance: the 41 witnesses come from the local
+  census' declared biases (single operator, error-count selection,
+  survivorship). This census validates EXPRESSIBILITY of known
+  failures, not coverage of unknown ones — the latter stays with
+  campanas-0di (public post-mortem coding) and 53f (live adoption).
+- Provider case-duplication by design; verdicts per witness per
+  provider, canonical witness counted once for coverage claims.
+- Prompt-echo risk is REDUCED (blind construction task), not zero:
+  providers still see the machine/inventory lists, so S-verdicts on
+  witnesses whose machine family header was stripped can still be
+  reconstructed from the machine names. Mitigation: score N/P findings
+  hardest; they cannot be produced by echo.
+
+* Relationship to existing tickets
+
+- =campanas-51x= (P1, in_progress): design owner; N-findings diff into
+  its v0.2. Does not block the checker phases.
+- =campanas-0di= (P3): independent industry-canon falsification of the
+  taxonomy. This census is the local-corpus design-artifact check —
+  complementary, cheaper (corpus already extracted), runnable now.
+- =campanas-53f= (P2): empirical adoption. Strongest evidence form;
+  needs the checker. This census de-risks it.
+- =campanas-lpl= (P2): folds survey survivors into design v0.2 —
+  P/N/R findings from this census land in the same v0.2 pass.
+
+* Falsifiable next steps (smallest first)
+
+1. Operator strips witnesses + registers dossier (~15 min, mechanical).
+2. Dispatch + harvest (async, operator-paced).
+3. Synthesis with answer key → N-findings either kill or harden the
+   schema before P1 checker core is written.
+4. Follow-on (P4 sourcing): same dossier machinery can later generate
+   the "separately authored adversarial declarations" corpus the
+   design doc's P4 row already demands for false-refusal measurement.
