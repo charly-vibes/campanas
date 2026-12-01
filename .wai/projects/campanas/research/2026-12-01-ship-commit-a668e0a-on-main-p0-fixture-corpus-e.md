@@ -1,0 +1,5 @@
+---
+tags: [pipeline-run:tdd-ro5-2026-12-01-campanas-51x-p0-remainder-expand-fixture-corpus-toward-16-invariant-table, pipeline-step:ship-close]
+---
+
+SHIP: commit a668e0a on main — P0 fixture corpus expansion (campanas-51x). Deliverable: checker/tests/schema_red.rs corpus indexes all 16 invariants (10 schema-green with named refuse+pass pairs, deferrals annotated with owner phases); checker/src/schema.rs adds validate_authorization (inv-10/R6: :principal+:session-kind required, :approved refuses) + validate_state_shape (+RO5U misplaced-key guard). Validation: cargo test --workspace 39/39 green, cargo clippy --workspace zero warnings; release-docs-fresh oracle satisfied via workspace 0.2.0 + CHANGELOG [0.2.0]. bd campanas-51x note updated + exported (9 issues) in the same commit; whisper resume note from prior park carried. NOT pushed (conservative profile — no push authorized). Pipeline parked at step 9 ship — human approval pending (wai pipeline approve && wai close). campanas-urg remains open from the prior session (v0.2 landed but ticket not closed) — flagged for operator.
