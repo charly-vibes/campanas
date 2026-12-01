@@ -35,10 +35,7 @@ phase: design
 ### git_status
 
 ```
- M .wai/pipeline-runs/tdd-ro5-2026-12-01-campanas-v0-2-absorb-expressibility-census-operation-kinds-typed-bounds-set-relations-enforcement-propagation-default-safety-records-design-doc-red-fixture-corpus.yml
-?? .wai/projects/campanas/research/2026-12-01-quality-ledger-campanas-v0-2-absorb-census-test.md
-?? .wai/projects/campanas/research/2026-12-01-ro5u-fixes-stale-after-ordered-by-validators-mi.md
-?? .wai/projects/campanas/research/2026-12-01-ship-campanas-v0-2-census-absorption-design-d.md
+ M .wai/pipeline-runs/tdd-ro5-2026-12-01-campanas-51x-p0-remainder-expand-fixture-corpus-toward-16-invariant-table.yml
 ```
 
 ### open_issues
@@ -56,5 +53,6 @@ Total: 6 issues (6 open, 0 in progress)
 
 Status: ○ open  ◐ in_progress  ● blocked  ✓ closed  ❄ deferred
 Priority: P0–P4 (label only; not a status icon)
+
 ```
 
