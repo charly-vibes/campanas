@@ -56,7 +56,7 @@ fn base_declaration() -> Value {
     map(vec![
         (
             k("operation"),
-            map(vec![(k("kind"), k("release-flip")), (k("risk-class"), k("high"))]),
+            map(vec![(k("kind"), k("deploy")), (k("risk-class"), k("high"))]),
         ),
         (
             k("fields"),
@@ -237,6 +237,265 @@ fn unknown_predicate_refused() {
     let refusal = validate_declaration(&d, &table).expect_err("unknown predicate must refuse");
     assert_eq!(refusal.predicate, PredicateClass::Presence);
     assert!(refusal.detail.contains("telepathy"), "refusal names the predicate: {}", refusal.detail);
+}
+
+// ---- v0.2 constructs (expressibility census, campanas-ebq) ----
+
+/// C1: the operation kind vocabulary is closed (deploy | bootstrap |
+/// rollback | rehearsal); an unknown kind is not a shape the checker can
+/// derive required fields for.
+#[test]
+fn operation_kind_closed_vocabulary_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let d = rewrite_operation(base_declaration(), k("kind"), k("soul-transplant"));
+    let refusal = validate_declaration(&d, &table).expect_err("unknown op kind must refuse");
+    assert!(refusal.detail.contains("soul-transplant"), "{}", refusal.detail);
+}
+
+#[test]
+fn operation_kind_bootstrap_accepted() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let d = rewrite_operation(base_declaration(), k("kind"), k("bootstrap"));
+    validate_declaration(&d, &table).expect("bootstrap is a declared kind");
+}
+
+/// C2: a wait without declared bounds is a schema-level Presence refusal —
+/// inv-4 (bounds on every wait) becomes mechanical, no value comparison.
+#[test]
+fn wait_without_bounds_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-flip")),
+        (k("predicate"), k("feasibility")),
+        (k("wait"), k("lock-held")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("unbounded wait must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("bounds"), "{}", refusal.detail);
+}
+
+#[test]
+fn wait_with_valid_bounds_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-flip")),
+        (k("predicate"), k("feasibility")),
+        (k("wait"), k("lock-held")),
+        (
+            k("bounds"),
+            map(vec![(k("max-wait"), Value::Str("PT5M".into())), (k("on-expiry"), k("refuse"))]),
+        ),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("bounded wait validates");
+}
+
+/// C2 fail-closed: a bounds record missing :on-expiry refuses — a bound
+/// whose expiry policy is undeclared is not a bound.
+#[test]
+fn bounds_missing_on_expiry_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-flip")),
+        (k("predicate"), k("feasibility")),
+        (k("wait"), k("lock-held")),
+        (k("bounds"), map(vec![(k("max-wait"), Value::Str("PT5M".into()))])),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("bounds without expiry policy must refuse");
+    assert!(refusal.detail.contains("on-expiry"), "{}", refusal.detail);
+}
+
+#[test]
+fn bounds_unknown_on_expiry_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-flip")),
+        (k("predicate"), k("feasibility")),
+        (k("wait"), k("lock-held")),
+        (
+            k("bounds"),
+            map(vec![(k("max-wait"), Value::Str("PT5M".into())), (k("on-expiry"), k("hope"))]),
+        ),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("unknown on-expiry must refuse");
+    assert!(refusal.detail.contains("hope"), "{}", refusal.detail);
+}
+
+/// C3: :relation on a consistency predicate is a closed qualifier.
+#[test]
+fn consistency_relation_unknown_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let mut pre = base_declaration().get("barriers").and_then(|b| b.get("flip")).and_then(|f| f.get("preconditions")).and_then(|p| p.as_vector()).map(|p| p.to_vec()).expect("preconditions");
+    let mut second = pre[1].clone();
+    second = replace_in_map(second, k("relation"), k("disjoint"));
+    pre[1] = second;
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("unknown relation must refuse");
+    assert!(refusal.detail.contains("disjoint"), "{}", refusal.detail);
+}
+
+#[test]
+fn consistency_relation_mutually_exclusive_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let mut pre = base_declaration().get("barriers").and_then(|b| b.get("flip")).and_then(|f| f.get("preconditions")).and_then(|p| p.as_vector()).map(|p| p.to_vec()).expect("preconditions");
+    let mut second = pre[1].clone();
+    second = replace_in_map(second, k("relation"), k("mutually-exclusive"));
+    pre[1] = second;
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("closed relation validates");
+}
+
+/// C4: an enforcement precondition without a :propagation reference is a
+/// Feasibility refusal at schema level (census B6: "a print is not a gate").
+#[test]
+fn enforcement_without_propagation_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("enforcement")),
+        (k("field"), k("gate-set")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("enforcement without propagation must refuse");
+    assert!(refusal.detail.contains("propagation"), "{}", refusal.detail);
+}
+
+#[test]
+fn enforcement_with_propagation_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("enforcement")),
+        (k("field"), k("gate-set")),
+        (k("propagation"), k("hook-chain")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("declared propagation validates");
+}
+
+/// C5: a default record's justification must carry all six flags as
+/// booleans (Presence: completeness, not truth).
+fn default_record(flags: Vec<(&str, Value)>) -> Value {
+    map(vec![
+        (k("value"), Value::Str("sha256:abc".into())),
+        (k("justification"), map(flags.into_iter().map(|(n, v)| (k(n), v)).collect())),
+    ])
+}
+
+#[test]
+fn default_record_missing_flags_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let gate_set = map(vec![
+        (k("epistemic-class"), k("declarable")),
+        (k("evidence-state"), k("declared")),
+        (k("default"), default_record(vec![("deterministic", Value::Bool(true))])),
+    ]);
+    let d = rewrite_field(base_declaration(), "gate-set", gate_set);
+    let refusal = validate_declaration(&d, &table).expect_err("incomplete default justification must refuse");
+    assert!(refusal.detail.contains("documented"), "refusal names a missing flag: {}", refusal.detail);
+}
+
+#[test]
+fn default_record_complete_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let flags = vec![
+        ("deterministic", Value::Bool(true)),
+        ("documented", Value::Bool(true)),
+        ("reproducible", Value::Bool(true)),
+        ("non-destructive", Value::Bool(true)),
+        ("environment-independent", Value::Bool(true)),
+        ("risk-safe", Value::Bool(true)),
+    ];
+    let gate_set = map(vec![
+        (k("epistemic-class"), k("declarable")),
+        (k("evidence-state"), k("declared")),
+        (k("default"), default_record(flags)),
+    ]);
+    let d = rewrite_field(base_declaration(), "gate-set", gate_set);
+    validate_declaration(&d, &table).expect("complete default record validates");
+}
+
+#[test]
+fn default_record_non_bool_flag_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let flags = vec![
+        ("deterministic", Value::Bool(true)),
+        ("documented", Value::Str("kind of".into())),
+        ("reproducible", Value::Bool(true)),
+        ("non-destructive", Value::Bool(true)),
+        ("environment-independent", Value::Bool(true)),
+        ("risk-safe", Value::Bool(true)),
+    ];
+    let gate_set = map(vec![
+        (k("epistemic-class"), k("declarable")),
+        (k("evidence-state"), k("declared")),
+        (k("default"), default_record(flags)),
+    ]);
+    let d = rewrite_field(base_declaration(), "gate-set", gate_set);
+    let refusal = validate_declaration(&d, &table).expect_err("non-bool justification flag must refuse");
+    assert!(refusal.detail.contains("documented"), "{}", refusal.detail);
+}
+
+/// C6: referencing a declared-empty machine is a loud, attributable
+/// Presence refusal — never a silent pass, never a bootstrap trap.
+#[test]
+fn declared_empty_machine_reference_refused() {
+    let trust_def = map(vec![
+        (k("kind"), k("admission")),
+        (k("outcomes"), set(vec![k("refused")])),
+        (k("declared-empty"), Value::Bool(true)),
+    ]);
+    let table = validate_table(&rewrite_machine(base_table(), "M-trust", trust_def)).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-trust")),
+        (k("predicate"), k("verification")),
+        (k("field"), k("gate-set")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("declared-empty machine reference must refuse");
+    assert!(refusal.detail.contains("declared-empty"), "{}", refusal.detail);
+}
+
+#[test]
+fn undeclared_empty_machine_requires_outcomes() {
+    // a machine def without outcomes (and not declared-empty) still refuses
+    // per the v0.1 closed-outcome rule — declared-empty is additive, not a
+    // loophole.
+    let trust_def = map(vec![(k("kind"), k("admission"))]);
+    let table = rewrite_machine(base_table(), "M-trust", trust_def);
+    let err = validate_table(&table).expect_err("machine without outcomes must still refuse");
+    assert!(err.detail.contains("M-trust"), "{}", err.detail);
+}
+
+// ---- v0.2 helpers ----
+
+fn rewrite_operation(d: Value, key: Value, new: Value) -> Value {
+    match d {
+        Value::Map(mut m) => {
+            let op = m.get_mut(&k("operation")).expect("operation key");
+            if let Value::Map(om) = op {
+                om.insert(key, new);
+            }
+            Value::Map(m)
+        }
+        other => other,
+    }
+}
+
+fn rewrite_machine(t: Value, name: &str, def: Value) -> Value {
+    match t {
+        Value::Map(mut m) => {
+            let machines = m.get_mut(&k("machines")).expect("machines key");
+            if let Value::Map(mm) = machines {
+                mm.insert(k(name), def);
+            }
+            Value::Map(m)
+        }
+        other => other,
+    }
 }
 
 // ---- helpers: immutable-ish rewriting of nested Values ----

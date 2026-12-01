@@ -1,4 +1,4 @@
-# Machine table + barrier DSL — design draft v0 (campanas-51x)
+# Machine table + barrier DSL — design draft v0.2 (campanas-51x)
 
 Status: draft v0.1, 2026-12-01 — rule-of-5 fixes applied; format and
 language pinned same day (EDN-as-data, Rust + external reader).
@@ -282,6 +282,75 @@ fires); refusal names the first unmet machine in that declared order
 order-stable). Locked joins require the lock-held assertion in the barrier;
 unlockable joins require the declared post-join re-verification +
 pre-declared conflict/rollback pair (inv 12).
+
+### v0.2 constructs (expressibility census, campanas-ebq)
+
+The 2026-12-01 expressibility census (11 usable providers) met the
+falsification bar: four failure families the census mapped to declared
+machines/invariants are inexpressible in v0.1's grammar. Fixes below —
+each a *typed construct with fixed checker semantics*, never an
+expression language. Each lands schema-level (P0) with refuse/pass
+fixture pairs; comparison-time semantics stay P1/P2.
+
+**C1 — declared operation kinds** (census F1; witnesses D1 bootstrap,
+D2 rehearsal; false-refusal probes: rollback, idempotent retry).
+`:operation :kind` is a closed vocabulary: `:deploy | :bootstrap |
+:rollback | :rehearsal`. The kind selects the declaration's applicable
+barrier set + required fields (required-set derivation, previously
+P1-deferred, is now kind-keyed; per-machine derivation still lands with
+the checker). M-flip's state vocabulary gains `:never-live →
+:staged-first` so inv-9 (first deploy first-class) is nameable in
+preconditions. Barrier evaluation semantics per kind stay P2.
+
+**C2 — typed bounds** (census F2; inv-4 was undeclarable — witnesses
+G3 hung lock, G5 ordering, H2 freshness window, G4 resource floor).
+Any precondition carrying `:wait` must carry
+`{:bounds {:max-wait <duration string> :on-expiry :refuse | :escalate}}`;
+an unbounded wait is a Presence refusal *at schema level* — inv-4
+becomes mechanical without value comparison. Freshness preconditions
+take `:stale-after <duration>`; deterministic ordering takes an
+`:ordered-by` field reference. Duration strings are ISO-8601; the
+reader contract is unchanged (durations are strings).
+
+**C3 — set-relation qualifier** (census F4; consistency was
+equality-only — witnesses E4 never-both, F4/F7 completeness, H4
+uniqueness). `:predicate :consistency` takes an optional `:relation`
+from the closed set `:equal | :mutually-exclusive | :superset-of |
+:unique`; absent `:relation` defaults to `:equal` (deterministic,
+documented, non-destructive default — passes the default-safety
+contract). The eight-class predicate enum is unchanged; relation is a
+qualifier, not a ninth class.
+
+**C4 — enforcement propagation** (census F3; witness B6 exit-code
+swallowing). A `:predicate :enforcement` precondition must carry a
+`:propagation` field reference — the declared chain that carries the
+gate's verdict to the transition guard. An enforcement precondition
+without propagation is a Feasibility refusal at schema level ("a print
+is not a gate", census B2, now mechanical). Comparison of declared vs
+observed propagation stays P1/P2 (inv-11).
+
+**C5 — default-safety as a record** (census F6, qwen's safe-default
+trap). A field may declare
+`{:default {:value v :justification {:deterministic b :documented b
+:reproducible b :non-destructive b :environment-independent b
+:risk-safe b}}}` — the checker validates the record's *completeness*
+(Presence: all six flags present and boolean), never their truth.
+Absent `:default` on a required field with unknown evidence still
+refuses (unchanged v0.1 rule).
+
+**C6 — declared-empty machines refuse loudly.** A table machine def
+may carry `:declared-empty true` (M-trust, M-target in v0). A
+declaration referencing a declared-empty machine is a Presence refusal
+naming it — the qwen catch-22 (empty machine forces bootstrap
+contradiction) becomes a loud, attributable refusal instead of a
+silent pass or a trap.
+
+Census-method notes carried forward: inv-13 generalized to "any
+refusal-bearing declared set refuses when empty" (B1's empty gate set
+now witnesses it); inv-15 stays declared-witnessless (R2 origin).
+Next census round: pin the S-definition, require machine-readable
+verdict rows, down-weight nemotron-lightning (repeat hallucination
+marker).
 
 ### Implementation phases (each independently verifiable)
 

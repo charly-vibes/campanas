@@ -73,6 +73,9 @@ pub struct MachineDef {
     pub kind: MachineKind,
     /// Closed outcome taxonomy (inv-3): the outcome set declared per kind.
     pub outcomes: Vec<Sym>,
+    /// v0.2 (C6, census campanas-ebq): machinery deliberately absent in this
+    /// version; references refuse loudly instead of trapping bootstrap.
+    pub declared_empty: bool,
     // P1 (deferred, RO5U-002): `states` and transition guards land here when
     // barrier evaluation arrives; precondition `:state` membership is then
     // validated against `states`. Until then `:state` is unvalidated.
@@ -157,6 +160,19 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             Some(Value::Vector(s)) => s.iter().collect(),
             _ => Vec::new(),
         };
+        // C6: the flag, when present, must be exactly true — "declared-empty
+        // \"yes\"" is a malformed declaration, not an empty machine.
+        let declared_empty = match def.get("declared-empty") {
+            None => false,
+            Some(Value::Bool(true)) => true,
+            Some(other) => {
+                return Err(Refusal::presence(format!(
+                    "machine {}: :declared-empty must be exactly true, got {}",
+                    id.name,
+                    short(other)
+                )))
+            }
+        };
         let collected: Vec<Sym> = entries
             .into_iter()
             .map(|x| match x.as_sym() {
@@ -169,12 +185,24 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         if collected.is_empty() {
+            if declared_empty {
+                // C6: declared-empty machines carry no outcome taxonomy —
+                // nothing behind them can succeed or fail.
+                table.machines.insert(
+                    id.clone(),
+                    MachineDef { kind, outcomes: collected, declared_empty: true },
+                );
+                continue;
+            }
             return Err(Refusal::presence(format!(
                 "machine {}: missing, malformed or empty :outcomes (closed outcome taxonomy, inv-3)",
                 id.name
             )));
         }
-        table.machines.insert(id.clone(), MachineDef { kind, outcomes: collected });
+        table.machines.insert(
+            id.clone(),
+            MachineDef { kind, outcomes: collected, declared_empty },
+        );
     }
     Ok(table)
 }
@@ -191,10 +219,23 @@ pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> 
 
 /// The operation's kind and risk class derive its required declaration set
 /// (taxonomy: no universal mandatory schema) — both must be present.
+/// v0.2 (C1, census F1): the kind vocabulary is closed — the kind selects
+/// the applicable barrier set + required fields, so an unknown kind is not
+/// a shape the checker can derive anything for.
 fn validate_operation(d: &Value) -> Result<(), Refusal> {
-    d.get("operation")
+    let kind = d
+        .get("operation")
         .and_then(|o| o.get("kind").and_then(|k| k.as_sym()))
         .ok_or_else(|| Refusal::presence("declaration: missing :operation :kind"))?;
+    match (kind.ns.as_deref(), kind.name.as_str()) {
+        (None, "deploy") | (None, "bootstrap") | (None, "rollback") | (None, "rehearsal") => {}
+        _ => {
+            return Err(Refusal::presence(format!(
+                "declaration: unknown :operation :kind {:?} (closed vocabulary: deploy, bootstrap, rollback, rehearsal)",
+                kind.name
+            )))
+        }
+    }
     d.get("operation")
         .and_then(|o| o.get("risk-class").and_then(|k| k.as_sym()))
         .ok_or_else(|| Refusal::presence("declaration: missing :operation :risk-class"))?;
@@ -225,6 +266,60 @@ fn validate_fields(d: &Value) -> Result<(), Refusal> {
             .ok_or_else(|| Refusal::presence(format!("field {}: missing :evidence-state", name)))?;
         if evidence_state(ev).is_none() {
             return Err(Refusal::presence(format!("field {}: unknown :evidence-state {:?}", name, ev.name)));
+        }
+        validate_default_record(name, spec)?;
+    }
+    Ok(())
+}
+
+/// v0.2 (C5, census F6): a field's default-safety record is validated for
+/// COMPLETENESS (Presence) — all six justification flags, each boolean —
+/// never for truth. Absent :default is fine; a partial record is not a
+/// default the checker can reason about.
+fn validate_default_record(name: &str, spec: &Value) -> Result<(), Refusal> {
+    const FLAGS: [&str; 6] = [
+        "deterministic",
+        "documented",
+        "reproducible",
+        "non-destructive",
+        "environment-independent",
+        "risk-safe",
+    ];
+    let default = match spec.get("default") {
+        None => return Ok(()),
+        Some(d) if d.as_map().is_some() => d,
+        Some(other) => {
+            return Err(Refusal::presence(format!(
+                "field {}: :default must be a map, got {}",
+                name,
+                short(other)
+            )))
+        }
+    };
+    default
+        .get("value")
+        .ok_or_else(|| Refusal::presence(format!("field {}: :default missing :value", name)))?;
+    let justification = default
+        .get("justification")
+        .and_then(|j| j.as_map())
+        .ok_or_else(|| Refusal::presence(format!("field {}: :default missing or non-map :justification", name)))?;
+    for flag in FLAGS {
+        match justification.get(&Value::k(flag)) {
+            Some(Value::Bool(_)) => {}
+            Some(other) => {
+                return Err(Refusal::presence(format!(
+                    "field {}: :default :justification :{} must be a boolean, got {}",
+                    name,
+                    flag,
+                    short(other)
+                )))
+            }
+            None => {
+                return Err(Refusal::presence(format!(
+                    "field {}: :default :justification missing :{} (default-safety record must be complete)",
+                    name, flag
+                )))
+            }
         }
     }
     Ok(())
@@ -278,22 +373,38 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
         .get("machine")
         .and_then(|m| m.as_sym())
         .ok_or_else(|| Refusal::presence(format!("barrier {} precondition {}: missing :machine", name, i)))?;
-    if !t.machines.contains_key(machine) {
-        return Err(Refusal::presence(format!(
-            "barrier {} precondition {}: machine {:?} not in machine table (fail-closed, EDGE-001)",
-            name, i, machine.name
-        )));
+    let def = t.machines.get(machine);
+    match def {
+        None => {
+            return Err(Refusal::presence(format!(
+                "barrier {} precondition {}: machine {:?} not in machine table (fail-closed, EDGE-001)",
+                name, i, machine.name
+            )))
+        }
+        // v0.2 (C6): a declared-empty machine has no machinery behind it —
+        // referencing it refuses loudly and attributably instead of trapping
+        // bootstrap (census qwen's empty-machine catch-22).
+        Some(d) if d.declared_empty => {
+            return Err(Refusal::presence(format!(
+                "barrier {} precondition {}: machine {:?} is declared-empty (no machinery behind it in this version)",
+                name, i, machine.name
+            )))
+        }
+        Some(_) => {}
     }
     let pred = p
         .get("predicate")
         .and_then(|v| v.as_sym())
         .ok_or_else(|| Refusal::presence(format!("barrier {} precondition {}: missing :predicate", name, i)))?;
-    if PredicateClass::from_sym(pred).is_none() {
-        return Err(Refusal::presence(format!(
+    let class = PredicateClass::from_sym(pred).ok_or_else(|| {
+        Refusal::presence(format!(
             "barrier {} precondition {}: unknown :predicate {:?} (closed vocabulary)",
             name, i, pred.name
-        )));
-    }
+        ))
+    })?;
+    validate_bounds(name, i, p)?;
+    validate_relation(name, i, p, class)?;
+    validate_propagation(name, i, p, class)?;
     // reference keys, when present, must be field references (keywords)
     // P1 (deferred, 2nd RO5U pass): reference keys are not yet checked to
     // exist in :fields — a typo'd reference passes schema today and is
@@ -309,4 +420,97 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
         }
     }
     Ok(())
+}
+
+/// v0.2 (C2, census F2): a wait without declared bounds is a schema-level
+/// Presence refusal — inv-4 (bounds on every wait) becomes mechanical
+/// without any value comparison. A bounds record must be complete: a bound
+/// whose expiry policy is undeclared is not a bound.
+fn validate_bounds(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
+    if p.get("wait").is_none() {
+        return Ok(());
+    }
+    let bounds = p
+        .get("bounds")
+        .and_then(|b| b.as_map())
+        .ok_or_else(|| {
+            Refusal::presence(format!(
+                "barrier {} precondition {}: :wait without :bounds (inv-4: an unbounded wait is a refusal, not an implementation detail)",
+                name, i
+            ))
+        })?;
+    bounds
+        .get(&Value::k("max-wait"))
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| {
+            Refusal::presence(format!(
+                "barrier {} precondition {}: :bounds :max-wait must be a duration string (ISO-8601)",
+                name, i
+            ))
+        })?;
+    let expiry = bounds
+        .get(&Value::k("on-expiry"))
+        .and_then(|v| v.as_sym())
+        .ok_or_else(|| {
+            Refusal::presence(format!(
+                "barrier {} precondition {}: :bounds missing :on-expiry (a bound whose expiry policy is undeclared is not a bound)",
+                name, i
+            ))
+        })?;
+    match (expiry.ns.as_deref(), expiry.name.as_str()) {
+        (None, "refuse") | (None, "escalate") => Ok(()),
+        _ => Err(Refusal::presence(format!(
+            "barrier {} precondition {}: unknown :on-expiry {:?} (closed vocabulary: refuse, escalate)",
+            name, i, expiry.name
+        ))),
+    }
+}
+
+/// v0.2 (C3, census F4): :relation on a consistency precondition is a
+/// closed qualifier (the eight-class enum is unchanged). Absent relation
+/// defaults to :equal (documented, deterministic, non-destructive).
+fn validate_relation(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
+    if class != PredicateClass::Consistency {
+        return Ok(());
+    }
+    let relation = p
+        .get("relation")
+        .and_then(|v| v.as_sym())
+        .ok_or_else(|| {
+            Refusal::presence(format!(
+                "barrier {} precondition {}: :relation on :consistency must be a keyword",
+                name, i
+            ))
+        });
+    match relation {
+        Err(_) => Ok(()), // absent relation → default :equal
+        Ok(rel) => match (rel.ns.as_deref(), rel.name.as_str()) {
+            (None, "equal") | (None, "mutually-exclusive") | (None, "superset-of") | (None, "unique") => Ok(()),
+            _ => Err(Refusal::presence(format!(
+                "barrier {} precondition {}: unknown :relation {:?} (closed: equal, mutually-exclusive, superset-of, unique)",
+                name, i, rel.name
+            ))),
+        },
+    }
+}
+
+/// v0.2 (C4, census F3): an enforcement precondition must name the chain
+/// that carries the gate's verdict to the transition guard — "a print is
+/// not a gate" (census B2/B6), mechanical at schema level.
+fn validate_propagation(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
+    if class != PredicateClass::Enforcement {
+        return Ok(());
+    }
+    match p.get("propagation") {
+        Some(v) if v.as_sym().is_some() => Ok(()),
+        Some(other) => Err(Refusal::presence(format!(
+            "barrier {} precondition {}: :propagation must be a field reference keyword, got {}",
+            name, i,
+            short(other)
+        ))),
+        None => Err(Refusal::presence(format!(
+            "barrier {} precondition {}: :enforcement requires :propagation (the declared chain carrying the verdict to the transition guard)",
+            name, i
+        ))),
+    }
 }
