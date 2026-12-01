@@ -1,0 +1,262 @@
+//! P0 red→green: schema-level validation of the machine table and the first
+//! declaration fixtures. Fixtures are EDN-as-data built through the Value
+//! model (the type the external reader will produce from fixture text once
+//! campanas-823 lands; P1 swaps these constructors for parsed text and adds
+//! a round-trip test).
+//!
+//! The normative declaration shape lives in
+//! docs/design/machine-table-barrier-dsl.md (§Normative data shape).
+
+use campanas_checker::schema::{validate_declaration, validate_table, PredicateClass};
+use campanas_checker::value::{k, map, set, vec, Value};
+
+/// Minimal machine table: the FLIP participants from design v0.1.
+fn base_table() -> Value {
+    map(vec![
+        (
+            k("machines"),
+            map(vec![
+                (
+                    k("M-gate"),
+                    map(vec![
+                        (k("kind"), k("admission")),
+                        (
+                            k("outcomes"),
+                            set(vec![k("refused"), k("green"), k("red")]),
+                        ),
+                    ]),
+                ),
+                (
+                    k("M-config"),
+                    map(vec![
+                        (k("kind"), k("admission")),
+                        (
+                            k("outcomes"),
+                            set(vec![k("refused"), k("matched"), k("mismatched")]),
+                        ),
+                    ]),
+                ),
+                (
+                    k("M-flip"),
+                    map(vec![
+                        (k("kind"), k("admission")),
+                        (
+                            k("outcomes"),
+                            set(vec![k("refused"), k("applied"), k("noop")]),
+                        ),
+                    ]),
+                ),
+            ]),
+        ),
+    ])
+}
+
+/// Minimal well-formed declaration: FLIP barrier, two preconditions.
+fn base_declaration() -> Value {
+    map(vec![
+        (
+            k("operation"),
+            map(vec![(k("kind"), k("release-flip")), (k("risk-class"), k("high"))]),
+        ),
+        (
+            k("fields"),
+            map(vec![
+                (
+                    k("gate-set"),
+                    map(vec![
+                        (k("epistemic-class"), k("declarable")),
+                        (k("evidence-state"), k("declared")),
+                        (k("value"), vec(vec![k("compile"), k("sign")])),
+                    ]),
+                ),
+                (
+                    k("install-digest"),
+                    map(vec![
+                        (k("epistemic-class"), k("declarable")),
+                        (k("evidence-state"), k("declared")),
+                        (k("value"), Value::Str("sha256:abc".into())),
+                    ]),
+                ),
+            ]),
+        ),
+        (
+            k("barriers"),
+            map(vec![(
+                k("flip"),
+                map(vec![
+                    (k("kind"), k("locked")),
+                    (
+                        k("preconditions"),
+                        vec(vec![
+                            map(vec![
+                                (k("machine"), k("M-gate")),
+                                (k("state"), k("green")),
+                                (k("predicate"), k("non-empty-set")),
+                                (k("field"), k("gate-set")),
+                            ]),
+                            map(vec![
+                                (k("machine"), k("M-config")),
+                                (k("predicate"), k("consistency")),
+                                (k("declared"), k("install-digest")),
+                                (k("extracted"), k("live-install-table")),
+                            ]),
+                        ]),
+                    ),
+                ]),
+            )]),
+        ),
+    ])
+}
+
+/// Fail-closed machine tables: a non-symbol entry in an outcome set is a
+/// malformed table, not something to silently drop (RO5U-001).
+#[test]
+fn machine_outcome_non_symbol_refused() {
+    let mut table = base_table();
+    let gate_def = map(vec![
+        (k("kind"), k("admission")),
+        (
+            k("outcomes"),
+            set(vec![k("refused"), Value::Str("bogus".into())]),
+        ),
+    ]);
+    // rewrite M-gate *inside* :machines, not at the top level
+    table = match table {
+        Value::Map(mut m) => {
+            let machines = m.get_mut(&k("machines")).expect("machines key");
+            if let Value::Map(mm) = machines {
+                mm.insert(k("M-gate"), gate_def);
+            }
+            Value::Map(m)
+        }
+        other => other,
+    };
+    let err = validate_table(&table).expect_err("non-symbol outcome must refuse");
+    assert!(err.detail.contains("bogus"), "refusal names the entry: {}", err.detail);
+}
+
+#[test]
+fn well_formed_table_and_declaration_validate() {
+    let table = validate_table(&base_table()).expect("table validates");
+    validate_declaration(&base_declaration(), &table)
+        .expect("well-formed declaration validates clean");
+}
+
+/// EDGE-001: a declaration referencing a machine absent from the table is
+/// itself a refusal (Presence, fail-closed) — never a silently ignored ref.
+#[test]
+fn unknown_machine_reference_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+
+    let mut d = base_declaration();
+    // rewrite the first precondition's machine to an unknown kind
+    let flip = d
+        .get("barriers")
+        .and_then(|b| b.get("flip"))
+        .cloned()
+        .expect("flip barrier present");
+    let mut pre = flip
+        .get("preconditions")
+        .and_then(|p| p.as_vector())
+        .map(|p| p.to_vec())
+        .expect("preconditions present");
+    pre[0] = map(vec![
+        (k("machine"), k("M-nonexistent")),
+        (k("predicate"), k("non-empty-set")),
+        (k("field"), k("gate-set")),
+    ]);
+    d = rewrite_preconditions(d, pre);
+
+    let refusal = validate_declaration(&d, &table).expect_err("unknown machine must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("M-nonexistent"), "refusal names the machine: {}", refusal.detail);
+}
+
+/// Fail-closed barriers: an empty precondition list is a malformed barrier,
+/// not a barrier that trivially fires.
+#[test]
+fn empty_barrier_preconditions_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let d = rewrite_preconditions(base_declaration(), Vec::new());
+    let refusal = validate_declaration(&d, &table).expect_err("empty barrier must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+}
+
+/// Every declared field carries a closed evidence state; a field without one
+/// is not a shape the checker can reason about (default-safety: unknown
+/// evidence refuses).
+#[test]
+fn field_missing_evidence_state_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+
+    let mut d = base_declaration();
+    let gate_set = map(vec![
+        (k("epistemic-class"), k("declarable")),
+        (k("value"), vec(vec![k("compile")])),
+        // no :evidence-state
+    ]);
+    d = rewrite_field(d, "gate-set", gate_set);
+    let refusal = validate_declaration(&d, &table).expect_err("field must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("gate-set"), "refusal names the field: {}", refusal.detail);
+}
+
+/// The predicate vocabulary is closed: an unknown predicate enum refuses.
+#[test]
+fn unknown_predicate_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+
+    let mut d = base_declaration();
+    let mut pre = d
+        .get("barriers").and_then(|b| b.get("flip")).and_then(|f| f.get("preconditions"))
+        .and_then(|p| p.as_vector()).map(|p| p.to_vec()).expect("preconditions");
+    let mut first = pre[0].clone();
+    first = replace_in_map(first, k("predicate"), k("telepathy"));
+    pre[0] = first;
+    d = rewrite_preconditions(d, pre);
+
+    let refusal = validate_declaration(&d, &table).expect_err("unknown predicate must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("telepathy"), "refusal names the predicate: {}", refusal.detail);
+}
+
+// ---- helpers: immutable-ish rewriting of nested Values ----
+
+fn replace_in_map(v: Value, key: Value, new: Value) -> Value {
+    match v {
+        Value::Map(mut m) => {
+            m.insert(key, new);
+            Value::Map(m)
+        }
+        other => other,
+    }
+}
+
+fn rewrite_preconditions(d: Value, pre: Vec<Value>) -> Value {
+    match d {
+        Value::Map(mut m) => {
+            let barriers = m.get_mut(&k("barriers")).expect("barriers key");
+            if let Value::Map(bm) = barriers {
+                let flip = bm.get_mut(&k("flip")).expect("flip barrier");
+                if let Value::Map(fm) = flip {
+                    fm.insert(k("preconditions"), Value::Vector(pre));
+                }
+            }
+            Value::Map(m)
+        }
+        other => other,
+    }
+}
+
+fn rewrite_field(d: Value, name: &str, new: Value) -> Value {
+    match d {
+        Value::Map(mut m) => {
+            let fields = m.get_mut(&k("fields")).expect("fields key");
+            if let Value::Map(fm) = fields {
+                fm.insert(k(name), new);
+            }
+            Value::Map(m)
+        }
+        other => other,
+    }
+}

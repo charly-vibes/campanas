@@ -1,0 +1,5 @@
+---
+tags: [pipeline-run:tdd-ro5-2026-12-01-campanas-51x-p0-declaration-schema-module-first-red-green-fixtures-edn-as-data-rust-layout-default-checker, pipeline-step:green]
+---
+
+GREEN: command='cargo test -p campanas-checker --test schema_red' → 5/5 pass; full cargo test → all suites pass, zero warnings. Decision: schema validation implemented minimally in checker/src/schema.rs — validate_table (:machines non-empty, per-machine :kind ∈ {admission,exposure}, :outcomes non-empty closed set per inv-3) and validate_declaration (:operation kind+risk-class required; :fields each with closed epistemic-class ∈4 + evidence-state ∈8; :barriers kind ∈ {locked,unlockable}, non-empty ordered :preconditions, machine refs must resolve in table (EDGE-001 fail-closed), :predicate ∈ 8-class vocabulary, reference keys must be keywords). All schema refusals are Presence-class with named offenders. One fix during green: outcomes presence-check initially forgot Value::Set — removed redundant check, collected-match handles Set/Vector + emptiness.

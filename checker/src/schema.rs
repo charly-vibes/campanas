@@ -1,0 +1,290 @@
+//! Machine-table, declaration and barrier schema — structural, fail-closed
+//! validation (P0). Checks:
+//! - machine references must exist in the table (EDGE-001: unknown machine
+//!   is itself a Presence refusal, never a silent ignore)
+//! - barriers carry a non-empty, ordered precondition vector
+//! - fields carry a closed epistemic class and evidence state
+//! - predicates come from the closed eight-class vocabulary
+//!
+//! Invariant *checking* (comparing declaration vs extraction bundle) is
+//! P1/P2 and lives elsewhere; this module only decides "is this a shape the
+//! checker can reason about".
+
+use crate::value::{Sym, Value};
+
+/// The eight refusal-predicate classes (declaration taxonomy, finding 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PredicateClass {
+    Presence,
+    NonEmptiness,
+    Consistency,
+    Feasibility,
+    Authorization,
+    Freshness,
+    Enforcement,
+    Verification,
+}
+
+impl PredicateClass {
+    pub fn from_sym(s: &Sym) -> Option<PredicateClass> {
+        match (s.ns.as_deref(), s.name.as_str()) {
+            (None, "presence") => Some(PredicateClass::Presence),
+            (None, "non-empty-set") => Some(PredicateClass::NonEmptiness),
+            (None, "consistency") => Some(PredicateClass::Consistency),
+            (None, "feasibility") => Some(PredicateClass::Feasibility),
+            (None, "authorization") => Some(PredicateClass::Authorization),
+            (None, "freshness") => Some(PredicateClass::Freshness),
+            (None, "enforcement") => Some(PredicateClass::Enforcement),
+            (None, "verification") => Some(PredicateClass::Verification),
+            _ => None,
+        }
+    }
+}
+
+/// A schema-level refusal: the declaration is not a shape the checker can
+/// reason about. Predicate class is `Presence` for every schema refusal in
+/// P0 (something required is missing/unknown); richer classes arrive with
+/// the invariant checks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub predicate: PredicateClass,
+    pub detail: String,
+}
+
+impl Refusal {
+    fn presence(detail: impl Into<String>) -> Refusal {
+        Refusal {
+            predicate: PredicateClass::Presence,
+            detail: detail.into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MachineKind {
+    Admission,
+    Exposure,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MachineDef {
+    pub kind: MachineKind,
+    /// Closed outcome taxonomy (inv-3): the outcome set declared per kind.
+    pub outcomes: Vec<Sym>,
+    // P1 (deferred, RO5U-002): `states` and transition guards land here when
+    // barrier evaluation arrives; precondition `:state` membership is then
+    // validated against `states`. Until then `:state` is unvalidated.
+}
+
+/// The four epistemic classes (declaration taxonomy, finding 1): every
+/// declared field carries exactly one.
+fn epistemic_class(s: &Sym) -> Option<()> {
+    match (s.ns.as_deref(), s.name.as_str()) {
+        (None, "declarable") | (None, "extractable") | (None, "observable")
+        | (None, "decided") => Some(()),
+        _ => None,
+    }
+}
+
+/// The eight evidence states (declaration taxonomy, finding 2): an
+/// assertion's evidence is a first-class fact the checker tracks.
+fn evidence_state(s: &Sym) -> Option<()> {
+    match (s.ns.as_deref(), s.name.as_str()) {
+        (None, "declared") | (None, "extracted") | (None, "executed")
+        | (None, "observed") | (None, "verified") | (None, "stale")
+        | (None, "unknown") | (None, "contradicted") => Some(()),
+        _ => None,
+    }
+}
+
+/// The barrier/join kinds (design v0.1, join semantics).
+fn barrier_kind(s: &Sym) -> Option<()> {
+    match (s.ns.as_deref(), s.name.as_str()) {
+        (None, "locked") | (None, "unlockable") => Some(()),
+        _ => None,
+    }
+}
+
+/// The machine table as data: what every machine reference must resolve to.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct MachineTable {
+    pub machines: std::collections::BTreeMap<Sym, MachineDef>,
+}
+
+/// Validate the machine table's own shape.
+pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
+    let machines = v
+        .get("machines")
+        .and_then(|m| m.as_map())
+        .ok_or_else(|| Refusal::presence("machine table: missing or non-map :machines"))?;
+    if machines.is_empty() {
+        return Err(Refusal::presence("machine table: empty :machines"));
+    }
+    let mut table = MachineTable::default();
+    for (id, def) in machines {
+        let id = id
+            .as_sym()
+            .ok_or_else(|| Refusal::presence(format!("machine table: machine id {:?} is not a symbol/keyword", id)))?;
+        let kind = def
+            .get("kind")
+            .and_then(|k| k.as_sym())
+            .ok_or_else(|| Refusal::presence(format!("machine {}: missing :kind", id.name)))?;
+        let kind = match (kind.ns.as_deref(), kind.name.as_str()) {
+            (None, "admission") => MachineKind::Admission,
+            (None, "exposure") => MachineKind::Exposure,
+            _ => return Err(Refusal::presence(format!("machine {}: unknown :kind {:?}", id.name, kind.name))),
+        };
+        let entries: Vec<&Value> = match def.get("outcomes") {
+            Some(Value::Set(s)) => s.iter().collect(),
+            Some(Value::Vector(s)) => s.iter().collect(),
+            _ => Vec::new(),
+        };
+        let collected: Vec<Sym> = entries
+            .into_iter()
+            .map(|x| match x.as_sym() {
+                Some(sym) => Ok(sym.clone()),
+                None => Err(Refusal::presence(format!(
+                    "machine {}: outcome entry {:?} is not a symbol/keyword (fail-closed: never silently dropped)",
+                    id.name, x
+                ))),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if collected.is_empty() {
+            return Err(Refusal::presence(format!(
+                "machine {}: missing, malformed or empty :outcomes (closed outcome taxonomy, inv-3)",
+                id.name
+            )));
+        }
+        table.machines.insert(id.clone(), MachineDef { kind, outcomes: collected });
+    }
+    Ok(table)
+}
+
+/// Validate a deployment declaration against a validated machine table.
+/// Fail-closed: any unknown machine reference, empty barrier, malformed
+/// field, or unknown predicate is a refusal.
+pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
+    validate_operation(d)?;
+    validate_fields(d)?;
+    validate_barriers(d, t)?;
+    Ok(())
+}
+
+/// The operation's kind and risk class derive its required declaration set
+/// (taxonomy: no universal mandatory schema) — both must be present.
+fn validate_operation(d: &Value) -> Result<(), Refusal> {
+    d.get("operation")
+        .and_then(|o| o.get("kind").and_then(|k| k.as_sym()))
+        .ok_or_else(|| Refusal::presence("declaration: missing :operation :kind"))?;
+    d.get("operation")
+        .and_then(|o| o.get("risk-class").and_then(|k| k.as_sym()))
+        .ok_or_else(|| Refusal::presence("declaration: missing :operation :risk-class"))?;
+    Ok(())
+}
+
+/// Every declared field carries a closed epistemic class + evidence state.
+fn validate_fields(d: &Value) -> Result<(), Refusal> {
+    let fields = d
+        .get("fields")
+        .and_then(|f| f.as_map())
+        .ok_or_else(|| Refusal::presence("declaration: missing or non-map :fields"))?;
+    if fields.is_empty() {
+        return Err(Refusal::presence("declaration: empty :fields"));
+    }
+    for (name, spec) in fields {
+        let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
+        let ec = spec
+            .get("epistemic-class")
+            .and_then(|v| v.as_sym())
+            .ok_or_else(|| Refusal::presence(format!("field {}: missing :epistemic-class", name)))?;
+        if epistemic_class(ec).is_none() {
+            return Err(Refusal::presence(format!("field {}: unknown :epistemic-class {:?}", name, ec.name)));
+        }
+        let ev = spec
+            .get("evidence-state")
+            .and_then(|v| v.as_sym())
+            .ok_or_else(|| Refusal::presence(format!("field {}: missing :evidence-state", name)))?;
+        if evidence_state(ev).is_none() {
+            return Err(Refusal::presence(format!("field {}: unknown :evidence-state {:?}", name, ev.name)));
+        }
+    }
+    Ok(())
+}
+
+/// Barriers: locked/unlockable kind, non-empty ordered preconditions, every
+/// machine reference resolvable (EDGE-001), closed predicate enum.
+/// P1 (deferred, RO5U-003): required-barrier derivation per operation
+/// kind/risk class lands with the checker; an empty :barriers map passes
+/// at schema level today by design.
+fn validate_barriers(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
+    let barriers = d
+        .get("barriers")
+        .and_then(|b| b.as_map())
+        .ok_or_else(|| Refusal::presence("declaration: missing or non-map :barriers"))?;
+    for (name, barrier) in barriers {
+        let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
+        validate_barrier_kind(name, barrier)?;
+        let pre = barrier_preconditions(name, barrier)?;
+        for (i, p) in pre.iter().enumerate() {
+            validate_precondition(name, i, p, t)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_barrier_kind(name: &str, barrier: &Value) -> Result<(), Refusal> {
+    let bk = barrier
+        .get("kind")
+        .and_then(|v| v.as_sym())
+        .ok_or_else(|| Refusal::presence(format!("barrier {}: missing :kind", name)))?;
+    if barrier_kind(bk).is_none() {
+        return Err(Refusal::presence(format!("barrier {}: unknown :kind {:?}", name, bk.name)));
+    }
+    Ok(())
+}
+
+fn barrier_preconditions<'a>(name: &str, barrier: &'a Value) -> Result<&'a [Value], Refusal> {
+    let pre = barrier
+        .get("preconditions")
+        .and_then(|p| p.as_vector())
+        .ok_or_else(|| Refusal::presence(format!("barrier {}: missing or non-vector :preconditions", name)))?;
+    if pre.is_empty() {
+        return Err(Refusal::presence(format!("barrier {}: empty :preconditions (fail-closed: an empty barrier is malformed, not trivially satisfied)", name)));
+    }
+    Ok(pre)
+}
+
+fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> Result<(), Refusal> {
+    let machine = p
+        .get("machine")
+        .and_then(|m| m.as_sym())
+        .ok_or_else(|| Refusal::presence(format!("barrier {} precondition {}: missing :machine", name, i)))?;
+    if !t.machines.contains_key(machine) {
+        return Err(Refusal::presence(format!(
+            "barrier {} precondition {}: machine {:?} not in machine table (fail-closed, EDGE-001)",
+            name, i, machine.name
+        )));
+    }
+    let pred = p
+        .get("predicate")
+        .and_then(|v| v.as_sym())
+        .ok_or_else(|| Refusal::presence(format!("barrier {} precondition {}: missing :predicate", name, i)))?;
+    if PredicateClass::from_sym(pred).is_none() {
+        return Err(Refusal::presence(format!(
+            "barrier {} precondition {}: unknown :predicate {:?} (closed vocabulary)",
+            name, i, pred.name
+        )));
+    }
+    // reference keys, when present, must be field references (keywords)
+    for refkey in ["declared", "extracted", "field", "not"] {
+        if let Some(rv) = p.get(refkey) {
+            if rv.as_sym().is_none() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :{} must be a field reference keyword",
+                    name, i, refkey
+                )));
+            }
+        }
+    }
+    Ok(())
+}
