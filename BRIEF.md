@@ -6,8 +6,9 @@ campanas models ecosystem deployments as parallel state machines with declared
 barriers, so every state failure is refused before mutating. Position (per
 industry census 2026-12): admission-safety layer, complementary to exposure
 control — S-pre classes refused; exposure failures bounded via declared seam
-machines. Local census (41 witnesses) + industry synthesis (9 providers,
-~228 cases) done; model v0.1; next = checker + harness.
+machines. Local census (41 witnesses) + industry synthesis (8 trusted
+providers, ~214 case-classifications, case-duplicated) done; model v0.1;
+next = checker + harness.
 
 ## Focus
 
@@ -22,7 +23,8 @@ machines. Local census (41 witnesses) + industry synthesis (9 providers,
 
 - census: pinky deployment-failure-census dossier registered 2026-11-30 (collected).
 - census: done — local (41 witnesses) + industry synthesis 2026-12-01
-  (9 providers, ~228 cases); design v0.1 absorbs verdicts (14 invariants,
+  (8 trusted providers, ~214 case-classifications, case-duplicated);
+  design v0.1 absorbs verdicts (14 invariants,
   17 machines, exposure seam declared).
 
 ## Next / ready

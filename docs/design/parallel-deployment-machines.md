@@ -5,12 +5,18 @@ Status: draft, informed by two evidence rounds. (1) Local census:
 witnesses; count derived by `just census-check`, never hand-maintained; a
 single-operator hypothesis generator). (2) Industry census:
 `docs/investigation/2026-12-industry-deployment-failure-census.md` (9 usable
-providers, ~228 cases, S-pre ≈ 23% / P ≈ 51% / N ≈ 25% — primary evidence).
+providers, ~214 case-classifications, S-pre ≈ 22% / P ≈ 52% / N ≈ 26% —
+primary evidence).
 Headline outcome: campanas is an **admission-safety layer** — competent for
 pre-mutation state-consistency failures (S-pre classes) — and is designed to
 compose with, not replace, exposure control (canaries, error budgets,
 progressive delivery). Determinism claim scoped accordingly: no unannounced
-*state* failures; exposure failures are bounded, not refused.
+*state* failures; exposure failures are bounded, not refused. Evidence
+caution: the synthesis' verdict distribution is a **case-duplicated
+consensus-of-models statistic over the documented-severe incident canon,
+elicited by a prompt that hypothesized the exposure-control conclusion** —
+cite the finding pattern, never the percentages; independent falsification
+is campanas-0di.
 
 ## Definitions
 
@@ -94,8 +100,10 @@ stated as a machine-checkable precondition:
    access is re-verified after. Where a lock exists (release path, git ref
    compare-and-swap) it is held across the check–install window. (kills C1,
    C2, C3, C4)
-3. **Closed outcome taxonomy.** An attempt ends in exactly one of
-   `refused | failed | restored | noop | applied`. Partial states are not
+3. **Closed outcome taxonomy, per machine kind.** An attempt ends in exactly
+   one of the outcome set declared for its kind — admission machines:
+   `refused | failed | restored | noop | applied`; exposure machines (v1):
+   `promoted | halted | rolled-back | expired`. Partial states are not
    outcomes and never feed ordering or restore decisions. (kills C5, G5, H2)
 4. **Bounds on every wait.** Any wait for an external event carries an
    attempt × interval bound; exhaustion is a failed check, never a hang.
@@ -213,7 +221,8 @@ PUBLISH post-join := M-publish.post-verified(published digest == artifact digest
 
 1. `census` — **done 2026-12-01** (12/13 providers distilled, 9 usable;
    merged synthesis: docs/investigation/2026-12-industry-deployment-failure-
-   census.md — S-pre ≈ 23% / P ≈ 51% / N ≈ 25%). Follow-on falsification
+   census.md — S-pre ≈ 22% / P ≈ 52% / N ≈ 26%, case-duplicated; cite the
+   pattern, not the percentages). Follow-on falsification
    ticket: code 50 public post-mortems against the S-pre/P/N taxonomy
    (synthesis open question 1).
 2. `model` — formalize the machine table + barrier DSL (schema first, then a
