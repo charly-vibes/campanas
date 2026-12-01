@@ -1,0 +1,151 @@
+#+title: DSL expressibility census — merged synthesis (2026-12-01)
+#+provenance: pinky investigation ~dsl-expressibility-census~ (ticket campanas-ebq). 16 providers dispatched (queue job 93fbfd9c), 13 raw harvests, 13 distillations, **11 usable** (claude empty; meta meta-only — excluded). Method: blind construction task — design v0.1 artifacts (grammar + 17 machines + 14 invariants + reader contract) vs 41 local-census witnesses with the "Preventable by" column withheld as the answer key (shuffle seed =campanas-ebq-v1=, reproducible).
+
+* TL;DR — read the pattern, not the percentages
+
+- **The falsification bar was met.** Multiple genuine N/P findings on
+  census-mapped witnesses: the v0.1 grammar cannot express four failure
+  families its own census claimed the design prevents — bootstrap
+  (D1/D2), bounded waits (G3/G4/H2), enforcement plumbing (B6), and
+  set-completeness (F4/F7/H4). **Design v0.2 diff required** into
+  campanas-51x (list at bottom).
+- **The thesis survives at grammar level, same shape as the industry
+  census:** the 8-class refusal core (identity, consistency, freshness,
+  lock discipline, non-emptiness, closed outcomes) is broadly S/P
+  across providers — witnesses #24 (lock race, 4 providers' gold
+  standard) and #21 (config contradiction, 3 providers' best-covered)
+  reduce near-verbatim to declared preconditions. What fails is not
+  admission safety but *grammar expressiveness*: the model under-weighs
+  its own declared invariants.
+- **Provider S-rates span 0–32 of 41** — driven by S-strictness
+  (chatgpt counts deferred barrier-evaluation as disqualifying → 0 S;
+  mistral-work marks its whole S column "conditional on deferred
+  runtime"). Case-duplicated by design; use the pattern.
+- **inv-4 is an invariant without a construct.** The grammar compares
+  fields, never values: no numeric ordering, thresholds, durations, or
+  counts (kimi, gemini, perplexity independent). "Bounds on every wait"
+  is declared but undeclarable. Same shape for inv-9: invariant exists,
+  M-flip state vocabulary has no bootstrap state — providers found
+  first-deploy falsely refuses (gemini, zai, qwen) or cannot be
+  declared (deepseek, grok).
+- **Witness #40 (lefthook exit-code swallowing, census B6) named N by
+  5+ providers:** the census claims "chain must propagate refusals",
+  but no construct declares executor fidelity / enforcement plumbing.
+  chatgpt's framing: mutation-boundary ownership.
+- **Honest boundary confirmed (VCS-remote):** witnesses #3/#18 (git
+  push races) — providers counter the census' client-side-loop key with
+  server-side CAS (=--force-with-lease=) as the real primitive.
+  Adjudication below: keep as declared client-side loop (P, the
+  census' operational fix), and record remote-atomicity as
+  bounded-not-refused, like exposure.
+- **Dead-weight candidates:** inv-13 (5 providers) and inv-15 (6) have
+  zero corpus witnesses. Both are kept by explicit declaration (inv-15
+  is R2 adopt-declare; secret leaks are permanent by design) — recorded,
+  not deleted.
+
+* Tally + trust rubric
+
+| Provider | S | P | N | Usable | Trust | Note |
+|---|---|---|---|---|---|---|
+| chatgpt | 0 | 33 | 8 | yes | high | deliberate 0-S (deferral disqualifies); separates representational/admission/operational coverage; ranks Ns by architecture |
+| mistral-work | 32 | 6 | 3 | yes | high | full 41-row table; S column honestly marked conditional; Ns = one family (outside jurisdiction: #3, #9, #40) |
+| qwen | 27 | 10 | 4 | yes | high | complete: per-feature P gating, 2 false-refusal traps, no dead-weight (minority view) |
+| gemini | 14 | 15 | 12 | yes | med-high | strictest; found no-combinator/no-ordering root cause + 4 false-refusal probes |
+| deepseek | 22 | 17 | 2 | yes | medium | self-corrected tally (23/14/4 → 22/17/2); bootstrap ranked most load-bearing |
+| kimi | n/r | n/r | n/r | yes | medium | no explicit tally; deepest on quantitative-semantics gap (#7,22,30,31) |
+| grok | 19 | 14 | 8 | yes | medium | bootstrap + auth-as-boolean; false-refusal modalities (:optional/:bootstrap/:dry-run) |
+| perplexity | 21 | 17 | 3 | yes | medium | set-completeness ranked highest-load; "meter exits 0 is a property, not a state" |
+| zai | 30 | 7 | 4 | yes | medium | inv-4/9/16 construct gaps; N family = CI report-mode, shim swallow, disk drop, tag-only |
+| nemotron-lightning | 30 | 6 | 5 | yes | med-low | miscalibrated dead-weight claims (inv-5, inv-12 — contradicted by 4 providers' best-covered #24); same provider had the impossible-date hallucination marker last census |
+| mistral | 12 | 18 | 11 | caution | low-med | used non-enum =:bounds= predicate without noticing (failure-open rubric hit); N on M-target/M-docs declared-empty is correct reading |
+| claude | — | — | — | no | — | empty response |
+| meta | 18 | 15 | 8 | no | — | tally with zero substance (meta-only, historical pattern) |
+
+* Findings (the v0.2 diff inputs)
+
+** F1 — bootstrap/first-deploy state vocabulary (witnesses #41=D1, #32=D2) — STRONG, 6 providers
+inv-9 declares first deploy first-class, but M-flip's states have no
+bootstrap state, so the declaration either refuses a legitimate first
+deploy (false refusal: gemini, zai, qwen) or cannot name the path
+(N/P: deepseek, grok, mistral-work). *v0.2: add bootstrap states to
+M-flip (e.g. =:never-live= → =:staged-first=) or a =:bootstrap=
+modality on preconditions (grok).*
+
+** F2 — quantitative semantics (witnesses #22=G3, #7=G5, #30=H2, #31=G4) — STRONG, 3-4 providers independent
+No ordering/threshold/duration constructs exist; =:consistency= is
+equality-only; inv-4 undeclarable. mistral "solved" #22 with a
+non-existent =:bounds= class — the hallucination itself demonstrates
+the hole. *v0.2: bounded-wait/duration construct (={:wait {:within
+:30m}}= shape), possibly a =:bounds= predicate class done *typed* (per
+chatgpt: resist free-form expression evaluation).*
+
+** F3 — enforcement plumbing / executor fidelity (witness #40=B6) — STRONG, 5+ providers
+Census B6's key ("chain must propagate refusals") has no declarable
+form; the grammar owns declared attempts, not whether the executor
+honors them (mistral-work's jurisdiction framing). *v0.2 candidate:
+enforcement-plumbing declaration under inv-11 (declared propagation
+contract + extraction source), or explicit bounded-not-refused
+classification.*
+
+** F4 — set relations (witnesses #21=E4, #12/#37=H4, #35=F4, #23=F3, #29=F7) — MEDIUM-STRONG
+=:consistency= equality-only cannot say never-both (#21), subset /
+workspace-member completeness (#35, #37), or uniqueness (#12) — though
+3 providers scored #21 S anyway (adjudication: their sketches imply a
+mutual-exclusion semantics the grammar does not literally carry).
+*v0.2: typed set-relation predicates (subset/superset/disjoint/unique)
+or refine =:consistency= into =:equal / :mutually-exclusive / :superset=.*
+
+** F5 — dead-weight invariants — RECORDED, NOT DELETED
+inv-13 (empty destructive scope): no clean witness per 5 providers —
+the closest witness (#39=B1 empty gate set) is arguably inv-1's
+non-empty-set precondition, not destructive-scope. inv-15 (secret-free
+payload): no witness per 6 — expected: R2 was adopt-*declare* from the
+survey (leak permanence), never locally witnessed. Keep both, declared.
+
+** F6 — false-refusal probes (→ P4 adversarial corpus feed)
+Concretely reusable for the P4 false-refusal measurement: first-deploy
+flip (gemini/zai/qwen); idempotent retry of already-live release
+(gemini); emergency rollback through forward-only gates (gemini);
+remotely-managed config without local digest vs default-safety
+(qwen/gemini/grok); empty-precondition barrier + unlockable no-op join
+(nemotron); safe-default "unless" clause too narrow (qwen).
+
+** F7 — boundary witnesses (not state failures; industry primitive named)
+#3/#18 VCS-remote atomicity (server-side CAS) · #6 registry HTTP
+client contract (retry/auth middleware) · #16 partially (reachability
+probe = observation, not admission) · #20 exit-0 meter (mutation
+testing / property of the meter, not a state) · #31 mid-apply disk
+exhaustion (cgroup/quota monitoring). These refine the model's honest
+boundary the same way the industry census' N class did.
+
+* Answer-key adjudications (key vs providers)
+
+- *#22 (G3 hung lock):* key = "bounds on every wait". Providers N/P on
+  construct grounds, mistral S on hallucinated construct. → F2; key's
+  claim was right about *what* to declare, wrong about *with what*.
+- *#3/#18 (C3/C4 push races):* key = client-side rebase-then-push loop
+  (operationally witnessed in kaya-io6). Providers demand server CAS.
+  → the design claim survives as a *declared loop* (P: loop/semaphore
+  construct absent) + boundary note (F7).
+- *#9 (F6 tag-only deploy):* zai N ("workflow chained" undeclarable) vs
+  mistral S (presence check). Key sides with zai's reading depth; the
+  version↔tag↔workflow chain needs ordering (→ F2 family).
+- *nemotron's #10 N ("no scope tracking")* contradicts the grammar:
+  gate-evidence-scope is exactly a declared-vs-extracted consistency
+  field. Scored as provider under-claim (over-strict N), not a design
+  gap.
+
+* Falsifiable next steps
+
+1. **Design v0.2** (into campanas-51x, blocks nothing): F1 bootstrap
+   states, F2 typed bounds construct, F4 set-relation predicates, F3
+   enforcement-plumbing decision (declare vs bounded-not-refused) —
+   each lands as schema fields + refuse/pass fixture pairs per RO5U.
+2. **P4 corpus:** adopt F6 probes as the seed adversarial
+   false-refusal set (design doc P4 row already demands independent
+   authorship — this is it).
+3. **campanas-0di unchanged:** this census validates the *local
+   corpus against the grammar*; 0di still owes the independent
+   industry-canon coding of the taxonomy.
+4. Checker P0 fixture corpus: fold F1/F2 constructs in when v0.2
+   lands; until then the 8/8 green set stands.
