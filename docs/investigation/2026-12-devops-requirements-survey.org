@@ -1,7 +1,7 @@
 #+TITLE: Devops requirements survey — what else should campanas cover?
 #+DATE: 2026-12-01
 #+PROVENANCE: Ecosystem survey (live systems + repo evidence) against design v0.1's scope boundary. Method follows the census discipline: candidates enter only with a named witness; verdicts are adopt-declare / defer / out-of-scope, never "nice to have".
-#+DISPATCH: Multi-provider trial via pinky/catitas 2026-12-01 — dossier `devops-requirements-survey` (16 providers dispatched; expansion hypothesis tested in BOTH directions + mandatory negative controls, correcting the predecessor census' prompt-echo flaw). Synthesis lands here when harvests complete: `catitas status devops-requirements-survey`.
+#+DISPATCH: Multi-provider trial via pinky/catitas 2026-12-01 — dossier `devops-requirements-survey` (16 dispatched, 13 distilled, 10 usable: deepseek refused for insufficient sources, meta empty, openrouter returned prompt-echo only). Post-trial synthesis landed below (* Post-trial synthesis); R-verdicts reconciled there — the candidate sections above are the pre-trial record.
 
 * Question
 
@@ -54,9 +54,8 @@ something else?
   so a secret that enters either is stuck forever with no prune path.
 - Witness (live): secrets live adjacent to deploy data on the box
   (bogart data/acceptance.env is gitignored — correct — but nothing checks
-  the *artifact* it ships); catitas tokens.json is gitignored but sits in a
-  corpus consumed by deploy-adjacent tooling. Nothing refuses an artifact
-  containing secret-shaped material.
+  the *artifact* it ships). Nothing refuses an artifact containing
+  secret-shaped material.
 - Thesis fit: strong. This is a pre-mutation check with an observable
   predicate: scan the staged artifact + its log/record capture for
   secret-shaped material; refuse on hit. Symmetric with the two negative
@@ -164,12 +163,14 @@ something else?
   was real but inexpressible in the deploy system (no gate could reference
   it); GitHub 2025-26 migration pool vs DB max_connections had no
   deploy-time predicate. Provider triangulation (pinky trial
-  devops-requirements-survey, 2026-12-01): chatgpt — "a reusable contract
-  between an admission mechanism and external systems that supply
-  trustworthy evidence"; gemini — admission's four-part shape includes the
-  "authoritative policy/state snapshot"; mistral-work — campanas stays in
-  the Admission family; claude — quota P-facet = "declared bound,
-  externally enforced".
+  devops-requirements-survey, 2026-12-01; paraphrase, not verbatim):
+  chatgpt — a reusable contract between an admission mechanism and
+  external systems that supply trustworthy evidence; gemini — admission's
+  four-part shape includes the authoritative policy/state snapshot;
+  mistral-work — campanas stays in the Admission family; claude — quota
+  is among the P areas ("ten are P (scheduled ops, quota, config
+  propagation, agent blast radius, edge cert gate, and others)"), i.e.
+  coverable given the right facet.
 - Thesis fit: strong, with a hard boundary. The survey refuted
   *enforcement/observation* ownership (convergence, monitoring, budget
   policy are other families); *declaration ownership* is admission-family
@@ -177,11 +178,12 @@ something else?
   declared → extracted → enforcement-diffed → feasible-at-preflight →
   carried-with-artifact → post-flip-verified (bounded read, inv 12 shape)
   → consumed-by-exposure (halt predicates read declared values).
-- Invariant 15 candidate: "runtime constraints are declared and
+- Invariant 16 candidate: "runtime constraints are declared and
   enforcement-extracted; a mutating transition over a resource surface
   without a declared constraint set refuses (empty set ≠ unbounded);
   declared-but-unenforced is a finding; the set travels with the
-  artifact."
+  artifact." (Invariant 15 is R2's secret-free-payload candidate; the two
+  were renumbered after colliding in the pre-trial draft.)
 - Does NOT claim: monitoring, reconciliation, budget policy decisions,
   halt execution — those stay with observation/convergence/exposure
   systems; this machine supplies their declared vocabulary.
@@ -204,18 +206,61 @@ something else?
   notification transport itself is another tool's job (compose via
   M-record read-surface).
 
+* Post-trial synthesis (2026-12-01 — 13 distillations, 10 usable)
+
+Usable set: claude, chatgpt, gemini, grok, mistral, mistral-work,
+nemotron-lightning, perplexity, qwen, zai. Unusable: deepseek (refused —
+insufficient sources, honest failure), meta (empty), openrouter (prompt-
+echo transcript, no report). Tallies were given in different area counts
+per provider, so only the pattern is citable: **every usable provider's
+tally demotes most areas to P/N — the strong expansion hypothesis loses
+on count everywhere** (S stays a minority class in all ten tallies).
+The honest boundary, in grok's phrasing: admission safety for discrete,
+intentional mutations of known artifacts/state — not a replacement for
+reconciliation controllers, budget systems, or human incident process.
+
+**Per-R reconciliation (what the trial did to the candidates above):**
+
+| R | Pre-trial | Post-trial | Provider basis |
+|---+-----------+------------+----------------|
+| R1 M-schedule | adopt-declare v1 | *adapt* — admission slice applies to the job's mutation, but the dominant failure (silent non-execution) is a verification/observation problem: heartbeat + verified outcome per run | gemini S vs claude "silent non-run"; qwen "not a deployment — needs heartbeat verification"; grok P (restore-verification enforcement missing); mistral P; nemotron defer |
+| R2 secret-free payload | adopt (inv 15) | *adopt confirmed* — strongest consensus in the trial | claude/gemini/mistral/mistral-work/nemotron/qwen all adopt; mistral-work adds: the append-only log itself can become the permanent leak. One dissent: zai rates N because post-exfiltration permanence dominates — which is an argument FOR refusal (the only lever left), recorded here as dissent-on-lifecycle-grounds |
+| R3 M-drift | adopt-declare | *split* — (a) drift reconcile is N-for-refusal (convergent primitive owns it; 6 providers), refusal breaks self-healing; (b) the M-record read-surface half survives unchallenged → adopt | claude/grok/mistral/mistral-work/nemotron/qwen/zai convergent; gemini alone says P |
+| R4 M-host | adopt-declare v1 | *adapt-declare* — declaration slice survives; provisioning itself is convergent (immutable-infra pattern) | gemini/grok/mistral/nemotron P-adapt; qwen P; claude mostly-convergent |
+| R5 M-edge | defer-declare | *split confirmed* — expiry-check-at-barrier endorsed (validation-as-gate: mistral S via ACME, gemini S, nemotron S "validation-as-gate at service start", qwen adopt, grok clean fit); the renewal lifecycle stays external/convergent. Preflight probe upgraded from cheap to endorsed. zai dissents (N — client-side transitive trust stores dominate) | as listed |
+| R6 operator identity | adopt (schema field) | *adopt confirmed* — zai: "no 2026 standard distinguishes an AI-agent session from the human principal" (the gap is industry-wide); grok: strongest expansion candidate (per-session identity, human approver, read-only default, progressive trust); claude S for the record; gemini/nemotron P; qwen defer-full-mechanization | as listed |
+| R7 M-tool | adopt-declare | *adopt confirmed* — claude/mistral-work/nemotron/zai S; gemini P | as listed |
+| R8 M-budget | adopt-declare | *unchanged* — not directly trialed (added post-dispatch); supportive signals only: quota admission already industry norm (mistral, nemotron, gemini's four-part shape) | honesty note below |
+
+**Convergences beyond the R-list:** the four-family taxonomy (admission /
+convergence / observation / human-process, with mistral adding
+budget-based safety) is the trial's most stable structural finding —
+independently produced by claude, mistral, mistral-work, and nemotron.
+Anti-recommendations all confirmed (dependency-update automation, error
+budgets, observability backends, incident response = wrong layer), with
+one refinement from zai: budget *policy* stays external, but
+halt-on-budget-exhaustion is itself an admission refusal standardized in
+the SRE Workbook — consistent with R8's consumed-by-exposure shape.
+Missed areas forwarded to the next census round: heartbeat verification,
+backup data-integrity verification, synthetic canaries, feature-flag
+governance, post-incident autopsies, evidence preservation, ZTNA
+admission, PQ-crypto readiness, sustainability metrics (mistral),
+service-mesh policy (nemotron), SOC2 non-human-principal coverage (zai).
+grok's chaos note feeds the harness: drills *prove* restore invariants,
+they do not replace them.
+
 * Verdict summary
 
-| ID | Candidate | Verdict | Rides |
-|----|-----------|---------|-------|
-| R1 | M-schedule (periodic mutating ops) | adopt-declare v1 | post-51x |
-| R2 | Secret-free artifact/record invariant | adopt (inv 15) | checker |
-| R3 | M-drift + record read-surface | adopt-declare | 51x (b), v1 (a) |
-| R4 | M-host baseline | adopt-declare v1 | post-51x |
-| R5 | M-edge tunnel/DNS/cert | defer-declare | FLIP preflight probe |
-| R6 | Operator identity field | adopt now | 51x schema |
-| R7 | M-tool flip-tool pinning | adopt-declare | 51x + harness |
-| R8 | M-budget runtime-constraint declaration surface | adopt-declare (boundary: declaration only) | 51x schema + harness |
+| ID | Candidate | Pre-trial verdict | Post-trial | Rides |
+|----+-----------+-------------------+------------+-------|
+| R1 | M-schedule (periodic mutating ops) | adopt-declare v1 | adapt (verified-execution seam) | post-51x |
+| R2 | Secret-free artifact/record invariant | adopt (inv 15) | adopt confirmed (1 dissent recorded) | checker |
+| R3 | M-drift + record read-surface | adopt-declare | split: reconcile N, read-surface adopt | 51x (b) |
+| R4 | M-host baseline | adopt-declare v1 | adapt-declare | post-51x |
+| R5 | M-edge tunnel/DNS/cert | defer-declare | split confirmed; preflight probe endorsed | FLIP preflight |
+| R6 | Operator identity field | adopt now | adopt confirmed | 51x schema |
+| R7 | M-tool flip-tool pinning | adopt-declare | adopt confirmed | 51x + harness |
+| R8 | M-budget runtime-constraint declaration surface | adopt-declare (declaration only) | unchanged (untrialed) | 51x schema + harness |
 
 * Falsifiable next steps (smallest first)
 
@@ -250,3 +295,10 @@ something else?
   cited above is chatgpt/gemini/mistral-work/claude positions on the
   admission-contract shape, not verdicts on R8 itself. Treat R8 as
   hypothesis the schema probe (campanas-51x) must absorb or refute.
+- The post-trial synthesis reflects the ten usable distillations as read
+  on 2026-12-01; provider attributions are to distilled summaries, not
+  primary reports (the raw transcripts were not re-opened). Two providers
+  failed honestly (deepseek's insufficient-sources refusal is itself a
+  data point on survey reliability). Distillations were produced by the
+  catitas analyze pipeline; parse quality varied (openrouter's is a
+  prompt-echo and was excluded).

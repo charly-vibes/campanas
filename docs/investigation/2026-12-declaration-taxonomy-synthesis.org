@@ -1,15 +1,17 @@
 #+TITLE: Declaration taxonomy — what information must be declared (merged synthesis, 2026-12-01)
-#+PROVENANCE: pinky investigation `declaration-taxonomy-survey` (dossier: synthesized). 16 providers dispatched 2026-12-01, 9 usable distillations (claude harvest = leaked tool-call log, excluded; meta empty; mistral-work thin). 12-block hypothesis from design v0.1's 17 machines + R8 constraint block; providers surveyed k8s, Terraform/CloudFormation, Argo CD/Flux, systemd/NixOS, SLSA/in-toto, SPDX/CycloneDX, OpenAPI, OpenSLO, OpenFeature, Flyway/Liquibase/sqitch, Backstage/OpsLevel, OPA/CEL, lockfiles, PRR checklists, zero-config platforms.
+#+PROVENANCE: pinky investigation `declaration-taxonomy-survey` (dossier: synthesized). 16 providers dispatched 2026-12-01, 10 distilled, **8 usable** (claude harvest = leaked tool-call log, excluded; meta returned only artifact-family fragments; the remaining 8 were all examined — mistral-work thin but substantive; deepseek/openrouter/qwen/zai never produced a distillation for this survey: provider failures at dispatch). 12-block hypothesis from design v0.1's 17 machines + R8 constraint block; providers surveyed k8s, Terraform/CloudFormation, Argo CD/Flux, systemd/NixOS, SLSA/in-toto, SPDX/CycloneDX, OpenAPI, OpenSLO, OpenFeature, Flyway/Liquibase/sqitch, Backstage/OpsLevel, OPA/CEL, lockfiles, PRR checklists, zero-config platforms.
 
 * The answer, in one paragraph
 
 What must be declared is exactly the information for which a *fail-closed
 pre-mutation check exists*: an operation may refuse on its absence,
 invalidity, contradiction, or mismatch against an extracted/probed
-baseline (all providers converge on this test; nemoton refines: it is
+baseline (providers converge on this test; nemotron refines: it is
 necessary but not sufficient — some declarations are legitimately
 optional, and facts knowable only post-mutation must be declared as
-*probe contracts*, not as facts). The right classification unit is the
+*probe contracts*, not as facts — absence refuses *where no safe default
+exists*; finding 7's default-safety rule is the boundary condition).
+The right classification unit is the
 *field/assertion*, not the block: `memory_max` is declarable,
 `effective_memory_max` extractable, `memory_used` observable,
 `acceptable_peak` decided (systemd's MemoryMax vs parent-slice
@@ -17,7 +19,7 @@ resolution). Blocks are vocabulary, not checklists — an operation's
 required declaration set derives from its kind and risk class, and no
 universal mandatory schema is defensible.
 
-* Converged findings (≥3 providers each)
+* Converged findings (≥3 providers each, unless noted single-provider)
 
 1. **Four epistemic classes are stable, field-level.** Declarable
    (stated before the fact) / Extractable (read from an authoritative
@@ -31,7 +33,8 @@ universal mandatory schema is defensible.
    (nemotron; SLSA: producer-supplied ≠ trusted). A declaration's
    evidence state is a first-class fact the checker tracks.
 3. **Six refusal-predicate classes + two enforcement checks** (nemotron,
-   directly implementable): Presence (missing identity), Non-emptiness
+   directly implementable — single-provider adoption, deepseek
+   corroborating the feasibility slice only): Presence (missing identity), Non-emptiness
    (destructive scope empty — inv 13), Consistency (declared vs
    extracted mismatch — inv 6), Feasibility (arithmetic over declared +
    extracted; itself a computation, not a declaration — deepseek),
@@ -71,7 +74,9 @@ universal mandatory schema is defensible.
    (missing k8s limits/probes; Compose `depends_on` waits for
    *running*, not *healthy*; OpenFeature must distinguish flag-off vs
    provider-missing vs eval-failed vs default-returned).
-8. **Central pipeline invariant** (nemotron): declare → resolve →
+8. **Central pipeline invariant** (nemotron — single-provider adoption,
+   chatgpt's admission-contract and gemini's four-part admission shape
+   are adjacent but not the same claim): declare → resolve →
    extract → compare → decide → enforce → observe → verify → record are
    *separate semantic operations*; no operation may impersonate another.
    No operation proceeds unless applicable obligations are resolved,
@@ -84,7 +89,7 @@ universal mandatory schema is defensible.
 
 | Block | Verdict | Converged shape |
 |-------+---------+-----------------|
-| Identity | adopt (9/9) | artifact identity + provenance identity split (digests vs builder/SLSA); never manually declare the extractable digest |
+| Identity | adopt (6/8 explicit — chatgpt, deepseek, gemini, grok, nemotron, mistral-work; kimi silent on Identity, perplexity supplies evidence only) | artifact identity + provenance identity split (digests vs builder/SLSA); never manually declare the extractable digest |
 | Obligation | adopt | non-emptiness + exit-status carriage first-class, failure-closed (inv 3/6 confirmed) |
 | Constraint | adopt, split | hard bounds (declarable+enforceable) vs rate budgets vs feasibility bindings; enforcement field mandatory |
 | Contract | adapt | wire schema vs dependency lock graph vs migration ordering are three classes (gemini split) |
@@ -98,6 +103,11 @@ universal mandatory schema is defensible.
 | Docs | demote to probe-linked assertions | prose fails mechanical checks everywhere (kimi/gemini/grok/nemotron); docs==probe compiles claims into executable assertions or it is not a declaration |
 
 * Missing classes (under-declaration — convergent add list)
+
+Items 1, 3, 4 and 10 are *sub-splits already reflected in the verdict
+table* (Contract/Topology rows); the genuinely new blocks are 2, 5, 6, 7,
+8 and 9. The schema probe should implement each missing class as either
+a field of an existing block or a new block — never both.
 
 1. Dependency/lock graph + SBOM identity (grok, gemini, nemotron:
    composition completeness — CycloneDX models complete/incomplete/unknown)
@@ -168,12 +178,20 @@ universal mandatory schema is defensible.
    "declaration rot metric").
 5. Regex-complexity constraint class: a `evaluation_complexity` bound
    with canary-timed feasibility (grok's Cloudflare-specific follow-up).
+6. Companion follow-ups live in the devops-requirements survey
+   ([[/var/home/sasha/para/areas/dev/gh/charly/campanas/docs/investigation/2026-12-devops-requirements-survey.org]]
+   — post-trial synthesis section); the two lists are disjoint by design:
+   that survey owns the *scope* question, this one owns the *vocabulary*.
 
 * Honesty notes
 
-- 9/16 providers usable this round (7 failed on provider-side limits);
+- 8/16 providers usable this round (7 failed on provider-side limits,
+  1 harvest excluded);
   claude's harvest was a leaked tool-call log and is excluded from all
-  verdicts; meta returned no substantive content; mistral-work thin.
+  verdicts; meta returned artifact-family fragments only; mistral-work is
+  thin but substantive and was used. Provider tallies by examination:
+  chatgpt, deepseek, gemini, grok, kimi, mistral-work, nemotron-lightning,
+  perplexity.
 - Provider clustering proposals differ (18/5, 14/5, 18/12, ~21
   families): the *classes* converge; the *clustering* is provider
   preference. The 5-family regrouping above (nemotron) is adopted as
