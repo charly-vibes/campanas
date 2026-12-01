@@ -4,9 +4,11 @@
 > thing you can hear from anywhere when it goes wrong.
 
 Deployment management for the **charly-vibes / dulce-de-leche** ecosystem:
-model deployment so that it is *deterministic* — failures are impossible not
-because nothing breaks, but because the set of things that can happen is
-known, and each is refused, bounded, or recorded with a restore path.
+model deployment so that no failure is *unannounced* — every outcome is
+refused before mutating, bounded in time, or recorded with a restore path.
+(The earlier "failures are impossible" phrasing overstated the thesis; the
+design's own definition is the honest one: the set of things that can happen
+is known, and each is refused, bounded, or recorded.)
 
 ## The idea in one line
 
@@ -19,7 +21,7 @@ refusal before any mutation; one append-only record per attempt.
 
 ```
 docs/design/parallel-deployment-machines.md    the model draft (invariants + barriers)
-docs/investigation/2026-11-deployment-failure-census.org   43 local failure witnesses
+docs/investigation/2026-11-deployment-failure-census.org   41 failure witnesses (derived: just census-check)
 .agents/notes/                                 working notes (.org)
 ```
 

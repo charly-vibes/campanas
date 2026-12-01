@@ -13,6 +13,23 @@ with the highest tool-error counts; extracted refusal guards, hardening commits,
 and knowledge entries ("whisper facts") that each encode one survived failure.
 Each failure below names its live witness.
 
+**Known sampling bias (declared, per review 2026-11-30)**
+
+- Single-operator corpus: every witness is from one author's own sessions on
+  one machine. This census is a *hypothesis generator*, not prevalence
+  evidence — the industry survey (pinky ~deployment-failure-census~) is the
+  primary evidence and must not inherit these blindspots.
+- Error-count selection: sessions were chosen by tool-error count, which
+  correlates with agent friction (draft conflicts, shell quoting) more than
+  deployment failure. Smooth deployments contributed zero witnesses; guards
+  that fired *correctly* were not sampled, so this census has no base rates —
+  it records presence, never frequency.
+- Survivorship: bogart's "five moves" are five same-day hardening patches
+  (2026-11-27, bogart-crao) — active leak discovery, not converged maturity.
+- Follow-up (filed on campanas-4oq): a negative-control pass (N error-free
+  deployment-active sessions; count guards that fired successfully) before
+  merging survey results.
+
 * Failure census (local, empirical)
 
 Every entry was either a real incident or a guard written *because* the
@@ -103,13 +120,21 @@ incident class was judged reachable. Grouped by the machine that should own it.
 
 - The mature systems (bogart) converged on the same five moves per failure:
   *refuse before any mutation*, *check under lock*, *bounded wait*, *restore on
-  failed post-check*, *append one record per attempt*.
+  failed post-check*, *append one record per attempt*. Caveat: these moves are
+  recent hardening patches, not evidence of equilibrium (see Method biases).
 - The young systems (vandelay) fail exactly where bogart already hardened:
   bootstrap (D1), digest/install mismatch (E1), stale docs (E3).
 - Registry-side failures (F*) are all *declaration vs reality* mismatches:
   the thing that ships is not the thing the config declared.
-- 44 distinct failure witnesses across 8 machine families; none required
-  machine-learning to prevent — all reduce to declared preconditions + refusal.
+- 14 of the 41 witnesses involve two or more machines (joins): B6, C1–C4,
+  D1, E1–E3, F2, F4, F6, G7, H1 — but the majority are single-machine
+  failures; "failures live at the joins" would overclaim.
+- 41 failure witnesses across 8 machine families (count derived from the id
+  tables above; verified by ~just census-count~, never hand-maintained); none
+  of the *prevented* classes required machine-learning — the sample is
+  guards, which are preconditions+refusal by construction, so this says
+  nothing about classes guards cannot prevent. That question belongs to the
+  industry survey.
 
 * Next
 
