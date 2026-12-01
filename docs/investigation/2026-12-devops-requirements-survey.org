@@ -1,6 +1,7 @@
 #+TITLE: Devops requirements survey — what else should campanas cover?
 #+DATE: 2026-12-01
 #+PROVENANCE: Ecosystem survey (live systems + repo evidence) against design v0.1's scope boundary. Method follows the census discipline: candidates enter only with a named witness; verdicts are adopt-declare / defer / out-of-scope, never "nice to have".
+#+DISPATCH: Multi-provider trial via pinky/catitas 2026-12-01 — dossier `devops-requirements-survey` (16 providers dispatched; expansion hypothesis tested in BOTH directions + mandatory negative controls, correcting the predecessor census' prompt-echo flaw). Synthesis lands here when harvests complete: `catitas status devops-requirements-survey`.
 
 * Question
 
