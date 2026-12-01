@@ -1,6 +1,6 @@
 [package]
 name = "campanas-checker"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 description = "campanas admission-safety checker — pure validator of deployment declarations against the machine table (design: docs/design/machine-table-barrier-dsl.md)"
 license = "MIT"
