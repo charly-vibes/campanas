@@ -129,3 +129,29 @@
   Unknowns: whether campanas-823 reader work has started operator-side;
   exact fixture format for parsed-EDN tests until the reader lands
   (current tests build Values via constructors).
+- 2026-12-01T20:21:47Z [id:c2ed73fcdc498184d256a4c56f2c992981e319e30b7d4715ccd38b8f51f5b4ec] (#resume-campanas-51x) Timestamp: 2026-12-01T20:20:27Z
+  Repo: /var/home/sasha/para/areas/dev/gh/charly/campanas
+  Branch: main | HEAD: 806bd52 (park note; ship was a668e0a, campanas-urg close 66270ca)
+  Session: 01a232ff-e8ee-77b3-a96a-fb33e807af0f
+  Task: campanas-51x — P0 fixture corpus expansion shipped; parked post-ship
+  
+  Objective: expand checker fixture corpus toward the 16-invariant table (design §Red→green) — completed this session via a full tdd-ro5 loop (red→green→refactor→RO5U→ship).
+  
+  Current phase: commit (shipped + pushed). tdd-ro5 run approved + wai close done; handoff at .wai/projects/campanas/handoffs/2026-12-01-session-end.md.
+  
+  Current state:
+  - a668e0a: corpus indexes all 16 invariants (10 schema-green refuse+pass pairs: inv-1/3/4/5/7/9/10/13/14/15; inv-2/6/11 partial schema pairs; inv-8/12/16 deferrals annotated with owner phases). New schema rules: :authorization requires :principal + :session-kind and refuses :approved (inv-10/R6); :state must be a symbol (shape-only; membership stays RO5U-002 P1 defer). RO5U 2 findings fixed red→green: misplaced :approved/:principal/:session-kind on non-authorization preconditions now refuse (failure-open direction closed).
+  - 031901d wai ship evidence; 66270ca campanas-urg closed (v0.2 absorb shipped under 51x last session) + bd export + handoff; 806bd52 bd park note + export.
+  - Checker 39/39 green (was 26), clippy zero warnings, workspace 0.2.0 + CHANGELOG [0.2.0]. Pushed 75df404..66270ca then park commits; bd-export-fresh gate green; worktree clean.
+  
+  Exact next action: /renew → resume campanas-51x: (a) P1 checker core when campanas-823 reader lands (operator builds in SEPARATE repo: clojure-reader v0.7.2 pinned exactly, features [std,floats,unstable], no arbitrary-nums, no serde; contract = design §EDN reader); (b) else P0 remainder: inv-8 record-registry declaration surface is the only fixture gap without a phase owner (inv-12/16 ride P2/P3); (c) P4 false-refusal seeds from census F6 probes (docs/investigation/2026-12-dsl-expressibility-census.org).
+  
+  Decisions/constraints: conservative git — pushes need explicit ask each time. TDD: red precedes production edits; every commit references a beads id. no-db beads: after any bd change, bd export + git add -f .beads/issues.jsonl + commit (global gitignore excludes .beads/). Release-docs-fresh oracle: keep-a-changelog bracket heading + workspace [package] version bump. Authorization identity shape pinned from R6 one-liner + fixture index — if operator disagrees, closed-vocabulary tweak; refusal strings name inv-10.
+  
+  Ownership: campanas-51x in_progress claimed by charly vibes — KEPT (work committed; bd note is the primary mirror).
+  
+  Validation: cargo test --workspace 39/39; cargo clippy --workspace clean (2026-12-01, post-ship).
+  
+  Unknowns: whether campanas-823 reader work has started operator-side (unanswered since 709d6f14).
+  
+  Refs: docs/design/machine-table-barrier-dsl.md (§Red→green fixture index, §v0.2 constructs, §Implementation phases P0-P4); checker/src/schema.rs P1 defer comments; bd note = full state mirror.
