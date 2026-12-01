@@ -1,0 +1,204 @@
+#+TITLE: Devops requirements survey — what else should campanas cover?
+#+DATE: 2026-12-01
+#+PROVENANCE: Ecosystem survey (live systems + repo evidence) against design v0.1's scope boundary. Method follows the census discipline: candidates enter only with a named witness; verdicts are adopt-declare / defer / out-of-scope, never "nice to have".
+
+* Question
+
+Design v0.1 scopes campanas to *deployment admission safety* (17 machines,
+14 invariants, single-host + registries topology). The ecosystem has other
+operational surfaces that mutate state. Which of them fit the same
+state-machine / refusal-before-mutation model, and which belong to
+something else?
+
+* Method
+
+1. Read design v0.1's declared machines + out-of-scope list as the baseline
+   (what is already covered or declared-empty).
+2. Survey the live systems: bogart (openspec changes, mcp-runbook), vandelay
+   (scripts/, deploy/), and the wider charly ecosystem (66 repos under
+   ~/para/areas/dev/gh/charly + at/bogart + at/vandelay): CI coverage,
+   periodic jobs, secrets posture, provisioning, dependency automation.
+3. Re-read the industry census' deferred/N classes and missed-class report;
+   a candidate survives only if it is NOT already a declared machine and
+   NOT a named exclusion.
+4. Tag every candidate to ≥1 witness (local census id, census anchor case,
+   or a live-system observation made this session). No witness → rejected.
+
+* Candidates
+
+** R1 — Scheduled mutating operations as machines (M-schedule)
+
+- Witness (live): bogart's daily job is a recurring *mutating* pipeline on
+  the hosted corpus — cron-triggered (mcp-runbook:65 "cron guard"), ships
+  page text, folds annexes (add-daily-annex-fold), writes receipts.
+  add-cold-archive-tiering adds tiering writes. Nothing declares "did last
+  night's run happen, succeed, record".
+- Witness (industry): GitLab 2017 (anchor 3) — backups silently failing for
+  weeks. Invariant 7 fixed the *deploy* slice (restore verified); the
+  *periodic* slice — a cron job whose failure is invisible until the day it
+  matters — has no machine.
+- Thesis fit: strong. A scheduled job is a deployment whose trigger is time
+  instead of an operator: it wants the same states (declared → ran →
+  recorded → verified), bounded waits (inv 4), one record per run (inv 8),
+  and a freshness precondition ("latest successful run ≤ cadence window"
+  refuses stale-data mutations — the annex fold's real failure mode).
+- Verdict: *adopt-declare* (v1 candidate; states now, transitions after the
+  checker exists). First ecosystem probe: bogart's daily job + fold.
+
+** R2 — Secret-material refusal in artifacts and records
+
+- Witness (industry): missed-class 6 — "secret leakage during deploy (logs,
+  artifacts, bundles)". Invariants 5/8 make the leak *permanent*: the
+  artifact carries what it was built against and M-record is append-only,
+  so a secret that enters either is stuck forever with no prune path.
+- Witness (live): secrets live adjacent to deploy data on the box
+  (bogart data/acceptance.env is gitignored — correct — but nothing checks
+  the *artifact* it ships); catitas tokens.json is gitignored but sits in a
+  corpus consumed by deploy-adjacent tooling. Nothing refuses an artifact
+  containing secret-shaped material.
+- Thesis fit: strong. This is a pre-mutation check with an observable
+  predicate: scan the staged artifact + its log/record capture for
+  secret-shaped material; refuse on hit. Symmetric with the two negative
+  controls that already fired this session (secrets gate, size gate at
+  commit c2a1fc1) — those guard the *repo*; this guards the *deploy
+  artifact*.
+- Verdict: *adopt* (new invariant candidate, number 15: "artifact and
+  record payload is secret-free at the preflight barrier"; tool = existing
+  gitleaks-class scan wired into the checker).
+
+** R3 — Live-state drift re-extraction + a "what is live" read-surface
+
+- Witness (live): bogart proposal fact 3 — "What is live?" is answered by
+  reading /opt/bogart, swap logs, .whisper notes and beads tickets.
+  M-docs covers docs-vs-probe; M-config matches-install-table is checked
+  only at flip. Nobody re-extracts declared-vs-live *between* deploys.
+- Witness (industry): F-class declaration-vs-reality failures; the GitOps
+  pattern (continuous reconcile) is exactly inv 6 ("declaration ==
+  extraction") extended to run-time.
+- Thesis fit: strong. Two separable pieces: (a) *M-drift* — periodic
+  re-extraction of the live install table / unit states / live pointer vs
+  the last applied declaration; drift is a finding, not an error; (b)
+  *M-record read-surface* — one declared query answering "what is live,
+  what refused recently" from M-record, killing the archaeology answer.
+  (b) is documentation-level: the checker's own inv-11 self-extraction
+  needs the same read path.
+- Verdict: *adopt-declare* (a) as machine + (b) as checker read-surface
+  requirement; (b) belongs on the campanas-51x schema ticket.
+
+** R4 — Host baseline as declared machine (M-host)
+
+- Witness (live): bogart proposal fact 2 — the systemd unit and tunnel
+  config "live only on the box"; JVM drift measured (OpenJDK 21 on box vs
+  JDK 27 on workstation); bootstrap is one-time and non-repeatable as
+  written. Contrast: vandelay carries deploy/systemd/ in-repo — declared.
+  Local census D1 (bootstrap) is the deploy slice; the *host baseline*
+  (runtime versions, units, users, tunnel) is undeclared.
+- Thesis fit: moderate. Provisioning is a deploy whose target is the host
+  itself; M-config already owns "carried-digest configs", so M-host only
+  needs the *residual*: system packages + runtime versions + units NOT
+  carried by the artifact. Small machine, big honesty gain: today "the box
+  is whatever it is".
+- Verdict: *adopt-declare* (v1); extraction probe = diff bogart's box units
+  against any tracked declaration (expected: none exists — that is the
+  finding).
+
+** R5 — Edge joins: tunnel / DNS / certificate lifecycle (M-edge)
+
+- Witness (live): mcp-runbook:222 — "the tunnel and DNS record are
+  unchanged" across releases. Unchanged-by-hand = an undeclared join
+  nobody re-verifies. Certificate expiry is a time-bombed credential
+  (inv 14 adjacent, but no machine owns it).
+- Thesis fit: moderate. Tunnel/DNS/cert are unlockable joins (inv 12
+  semantics): declare the contract (expected tunnel name, DNS record,
+  cert validity window), re-verify post-join, pre-declare the conflict
+  rule. Cert expiry slots into M-credential's freshness model rather than
+  a new machine — maybe M-edge collapses into M-credential + M-config.
+- Verdict: *defer-declare* — name the states (declared → valid →
+  expiring-window → expired-refused) so declarations can reference them;
+  transitions stay out of v0. Cheapest probe: a cert/tunnel expiry check
+  wired into the FLIP barrier preflight (read-only, one probe).
+
+** R6 — Operator identity for agent-run deploys (sharpens inv 10)
+
+- Witness (live): this ecosystem's deploys are executed from agent
+  sessions (pi/omp), not by a human at a shell — the sessions are
+  queryable (terapia). Inv 10 ("authorization is an identifier") says
+  record *who*; "who" here is naturally a session id + authorizing human,
+  and the M-record is where it lands.
+- Witness (industry): S3 2017 (anchor 7) — "needs multi-actor
+  authorization; not in v0". Agent-in-the-loop makes the actor model
+  concrete earlier than the industry assumed.
+- Thesis fit: strong and cheap: M-record schema gains operator =
+  (session-id, human-approver, tool-version). No new machine; a
+  declaration-schema field (campanas-51x scope).
+- Verdict: *adopt* into the schema now (one field), defer multi-actor
+  chains.
+
+** R7 — Deploy-toolchain pinning (M-tool)
+
+- Witness (live): vandelay's release_flip.sh is an operator tool whose
+  version is not bound to the artifact it flips (pinned_read_check.py
+  ships in the artifact; the flip script does not). A flip performed by a
+  stale flip script against a new manifest shape is a B-class
+  declared-vs-actual gap.
+- Witness (industry): missed-class 5 (supply-chain integrity during the
+  deploy window; Codecov/tj-actions slice — inv 14's digest-pinned fetches
+  cover *fetched* tools, not the *operator's own* tool).
+- Thesis fit: moderate. Identity-travels-with-artifact (inv 5) applies:
+  the declaration should pin the flip tool's digest, and the tool should
+  self-report its digest at preflight; mismatch refuses.
+- Verdict: *adopt-declare* (schema field + one preflight check; rides
+  campanas-51x + the harness).
+
+* Anti-recommendations (do NOT add — evidence says refusal is wrong here)
+
+- *Dependency-update automation* (5/66 repos carry dependabot; bogart and
+  vandelay none): real gap, wrong layer — gate *content* is explicitly out
+  of scope ("each repo's business"); file per-repo, not in campanas.
+- *Error budgets / continuous-deployment gating*: census anti-pattern —
+  exposure control sanctions bounded failure; compose at M-exposure seam,
+  never refuse.
+- *Migration engines, fleet orchestration, multi-region, determined
+  insiders*: named N/deferred exclusions in design v0.1; unchanged by this
+  survey.
+- *Observability/alerting backends*: refusal *surfacing* is R3(b); the
+  notification transport itself is another tool's job (compose via
+  M-record read-surface).
+
+* Verdict summary
+
+| ID | Candidate | Verdict | Rides |
+|----|-----------|---------|-------|
+| R1 | M-schedule (periodic mutating ops) | adopt-declare v1 | post-51x |
+| R2 | Secret-free artifact/record invariant | adopt (inv 15) | checker |
+| R3 | M-drift + record read-surface | adopt-declare | 51x (b), v1 (a) |
+| R4 | M-host baseline | adopt-declare v1 | post-51x |
+| R5 | M-edge tunnel/DNS/cert | defer-declare | FLIP preflight probe |
+| R6 | Operator identity field | adopt now | 51x schema |
+| R7 | M-tool flip-tool pinning | adopt-declare | 51x + harness |
+
+* Falsifiable next steps (smallest first)
+
+1. Schema probe: does the campanas-51x declaration schema absorb R2/R6/R7
+   without new machine kinds? (If R2 needs a machine, the invariant
+   formulation is wrong.)
+2. R1 evidence probe: enumerate every cron/timer job on the box
+   (bogart daily job, folds, backups, bd exports) and tag each with its
+   failure-visibility — the local mini-census for the M-schedule claim.
+3. R4 probe: run the install-table extraction against bogart's box state;
+   the diff (expected: total) is the witness file for M-host.
+4. Fold surviving candidates into design v0.2 only after the 51x checker
+   exists — same discipline as invariants 13/14 (added after the survey
+   proved the shape).
+
+* Honesty notes
+
+- Live-system facts cited above were read this session from bogart
+  (proposal, runbook) and vandelay (scripts/, deploy/) working trees;
+  they describe the trees as of 2026-12-01 and are not pinned by id.
+- R1's "novel machine" claim is NOT yet corroborated by industry anchors
+  beyond GitLab 2017 — the missed-class report covers deploy-window
+  concerns, not recurring-job admission. Treat R1 as a hypothesis the
+  next census round must test, not a census outcome.
+- No percentages are cited from the industry synthesis (case-duplicated
+  statistic; cite patterns only), per the labeling rules.
