@@ -405,6 +405,7 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
     validate_bounds(name, i, p)?;
     validate_relation(name, i, p, class)?;
     validate_propagation(name, i, p, class)?;
+    validate_evidence_params(name, i, p, class)?;
     // reference keys, when present, must be field references (keywords)
     // P1 (deferred, 2nd RO5U pass): reference keys are not yet checked to
     // exist in :fields — a typo'd reference passes schema today and is
@@ -484,6 +485,48 @@ fn validate_relation(name: &str, i: usize, p: &Value, class: PredicateClass) -> 
             name, i, rel.name
         ))),
     }
+}
+
+/// v0.2 (C2): :stale-after belongs to freshness; :ordered-by is a keyword
+/// ordering reference. RO5U finding: misplaced or malformed qualifiers
+/// refuse — silently ignoring a meaningful key is the failure-open
+/// direction.
+fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
+    if let Some(sa) = p.get("stale-after") {
+        if class != PredicateClass::Freshness {
+            return Err(Refusal::presence(format!(
+                "barrier {} precondition {}: :stale-after only applies to :freshness predicates",
+                name, i
+            )));
+        }
+        if sa.as_str().is_none() {
+            return Err(Refusal::presence(format!(
+                "barrier {} precondition {}: :stale-after must be a duration string (ISO-8601)",
+                name, i
+            )));
+        }
+    }
+    if let Some(ob) = p.get("ordered-by") {
+        if ob.as_sym().is_none() {
+            return Err(Refusal::presence(format!(
+                "barrier {} precondition {}: :ordered-by must be a field reference keyword",
+                name, i
+            )));
+        }
+    }
+    if class != PredicateClass::Consistency && p.get("relation").is_some() {
+        return Err(Refusal::presence(format!(
+            "barrier {} precondition {}: :relation only applies to :consistency predicates",
+            name, i
+        )));
+    }
+    if class != PredicateClass::Enforcement && p.get("propagation").is_some() {
+        return Err(Refusal::presence(format!(
+            "barrier {} precondition {}: :propagation only applies to :enforcement predicates",
+            name, i
+        )));
+    }
+    Ok(())
 }
 
 /// v0.2 (C4, census F3): an enforcement precondition must name the chain

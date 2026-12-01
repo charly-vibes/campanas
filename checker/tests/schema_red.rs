@@ -470,6 +470,48 @@ fn undeclared_empty_machine_requires_outcomes() {
     assert!(err.detail.contains("M-trust"), "{}", err.detail);
 }
 
+/// RO5U fix: misplaced qualifiers refuse — :stale-after on a non-freshness
+/// predicate is the failure-open direction (silently ignored key).
+#[test]
+fn stale_after_on_non_freshness_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-flip")),
+        (k("predicate"), k("feasibility")),
+        (k("stale-after"), Value::Str("PT30M".into())),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("misplaced :stale-after must refuse");
+    assert!(refusal.detail.contains("stale-after"), "{}", refusal.detail);
+}
+
+#[test]
+fn stale_after_on_freshness_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-config")),
+        (k("predicate"), k("freshness")),
+        (k("field"), k("install-digest")),
+        (k("stale-after"), Value::Str("PT30M".into())),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("freshness with stale-after validates");
+}
+
+#[test]
+fn relation_on_non_consistency_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("non-empty-set")),
+        (k("field"), k("gate-set")),
+        (k("relation"), k("unique")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("misplaced :relation must refuse");
+    assert!(refusal.detail.contains("relation"), "{}", refusal.detail);
+}
+
 // ---- v0.2 helpers ----
 
 fn rewrite_operation(d: Value, key: Value, new: Value) -> Value {
