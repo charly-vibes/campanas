@@ -1,6 +1,8 @@
 # Machine table + barrier DSL — design draft v0 (campanas-51x)
 
-Status: draft v0, 2026-12-01. Written with the design-practice method
+Status: draft v0.1, 2026-12-01 — rule-of-5 fixes applied; format and
+language pinned same day (EDN-as-data, Rust + external reader).
+Written with the design-practice method
 (describe → diagnose → delimit → direction → design); phases 1–3 are
 distillations of already-landed evidence, not new research. Phase 5 test
 shapes are defined here so implementation starts red-first
@@ -55,7 +57,7 @@ the R2/R6/R7/R8 survey survivors cannot be folded into v0.2
    class per field (declarable / extractable / observable / decided),
    evidence state per assertion (declared / extracted / executed /
    observed / verified / stale / unknown / contradicted).
-4. **Checker core** — input: deployment declaration + extraction
+4. **Checker core** — input: deployment declaration (EDN) + extraction
    bundle (stubbed in tests); output: verdict (below). Pure, host-free.
 5. **Schema absorption probes** — the falsifiable next step from the
    survey: does the schema absorb R2 (secret-free payload), R6
@@ -88,31 +90,79 @@ the R2/R6/R7/R8 survey survivors cannot be folded into v0.2
 
 | Criterion | Status quo (prose) | A: text DSL first | B: data-first schema + small predicate grammar |
 |---|---|---|---|
-| R2/R6/R7/R8 absorption | impossible (no contract) | DSL syntax may predates schema; probe blocked | probe is a schema diff, run in phase P3 |
+| R2/R6/R7/R8 absorption | impossible (no contract) | DSL syntax may predate schema; probe blocked | probe is a schema diff, run in phase P3 |
 | Operator/agent authorship of declarations | hand-checked prose | new syntax to learn; audit = parse | diffable data files; audit = schema validation |
 | Host-free testability (hqy) | none | interpreter needs full parser before first test | fixtures are data; checker is pure |
 | Evidence-state tracking (taxonomy fnd 2) | none | second DSL dimension compounds syntax | one enum field per assertion |
-| Dogfood cost (justfile/lefthook wiring) | n/a | parser in every touchpoint | `checker` call on a TOML path |
+| Dogfood cost (justfile/lefthook wiring) | n/a | parser in every touchpoint | one binary call on a declaration path |
 | Refusal-record fidelity | n/a | fine once built | verdict struct carries machine/invariant/predicate/evidence from day one |
 
-**Selected: B — data-first.** The taxonomy's central finding ("blocks
-are vocabulary, not checklists; the unit is the field") is a schema
-claim, and the survey's smallest falsifiable step is literally "does
-the 51x declaration schema absorb R2/R6/R7 without new machine kinds".
-A free-form DSL adds syntax before semantics are proven; the barrier
-*expression* stays a small predicate grammar referencing machine states
-and evidence states — a grammar over the schema, not a parallel format.
+**Selected: B — data-first, in EDN.** The taxonomy's central finding
+("blocks are vocabulary, not checklists; the unit is the field") is a
+schema claim, and the survey's smallest falsifiable step is literally
+"does the 51x declaration schema absorb R2/R6/R7 without new machine
+kinds". No new format and no expression syntax (pinned 2026-12-01):
+declarations and barrier preconditions are plain EDN data — an ordered
+vector of maps per barrier, each entry a predicate enum plus field
+references. If a refusal predicate cannot be expressed as data, the
+predicate vocabulary is wrong, not the format.
 
-**Trade-offs accepted:** declarations are data files (less pretty than
-a bespoke syntax); the predicate grammar is deliberately minimal in P1
-and grows only when a probe cannot express a refusal predicate.
+**Trade-offs accepted:** declarations are data files; the predicate
+*vocabulary* is deliberately shallow and grows only when a probe cannot
+express a refusal predicate as data.
 
-**Language (default pending operator confirmation):** Python — pytest
-is already the configured framework in this repo (testaruda +
-espectacular); checker stays a pure library so the harness and justfile
-call it, not the reverse.
+**Language: Rust (pinned 2026-12-01).** One static binary that the
+justfile/lefthook/harness call; purity by construction (no runtime, no
+escape hatches to mutate from a "pure" checker); cargo test is the
+declared contract-test command. The EDN reader is an **external
+crate** (separate repo, operator-built) conforming to the subset
+contract in §EDN reader below; this repo consumes it, never vendors
+it.
 
 ## Design (test shapes first)
+
+### Normative data shape (EDN — no new format)
+
+The FLIP barrier preconditions, as the reader and checker see them
+(the normative shape every fixture follows):
+
+```clojure
+{:barriers {:flip
+            {:kind :locked                       ;; locked | unlockable
+             :preconditions
+             [{:machine :M-gate :state :green :predicate :non-empty-set}
+              {:machine :M-config :predicate :consistency
+               :declared :install-table-digest
+               :extracted :live-install-table}
+              {:machine :M-restore :predicate :verification
+               :field :drill-evidence :not :stale}]}}}
+```
+
+No expression language: `:predicate` is an enum of the eight refusal
+classes; every other key is a field reference into the declaration or
+the extraction bundle.
+
+### EDN reader — external dependency, subset contract
+
+The reader lives in its own repo (operator-built, 2026-12-01 decision)
+and is consumed as a crate dependency — never vendored. The contract
+this repo depends on:
+
+- **Supported:** nil, booleans, i64/u64 integers, floats, strings,
+  keywords, symbols (opaque), vectors, maps, sets, comments, discard
+  `#_`, tagged literals `#inst`/`#uuid` (typed or tagged-opaque).
+- **Refused, never coerced:** ratios, bigint/bigdecimal literals,
+  `^metadata`, unknown tags. Fail-closed reading: a value the reader
+  accepted is a value the checker compares without semantic loss; the
+  failure-open direction (silent truncation, e.g. a ratio parsed as a
+  float) is structurally closed.
+- **Spans:** every parsed value carries source location, so refusals
+  can name the machine, invariant, *and* file:line.
+- **Conformance:** the P0 fixture corpus doubles as the reader's
+  integration corpus; a parse error must yield a refusal verdict, not
+  a panic.
+- **Delivery:** P1 depends on the reader existing; tracked as a
+  dependency bead on campanas-51x.
 
 ### Core verdict contract
 
@@ -220,26 +270,27 @@ pre-declared conflict/rollback pair (inv 12).
 | Phase | Deliverable | Success criterion |
 |---|---|---|
 | P0 | schema module + all fixtures written red | fixtures fail for the right reason; schema validates every fixture's declaration |
-| P1 | checker core green on inv-5/6/13 (the Consistency/Non-emptiness spine: pure declaration-vs-extraction checks needing no barrier machinery — the minimal green core) | refuse+pass pairs green; false-refusal zero |
+| P1 | checker core green on inv-5/6/13 (the Consistency/Non-emptiness spine: pure declaration-vs-extraction checks needing no barrier machinery — the minimal green core), on the external reader crate | refuse+pass pairs green; false-refusal zero |
 | P2 | all 14 v0.1 invariants green + barrier evaluation + record events | full fixture table green; first-unmet naming exact |
 | P3 | R2/R6/R7/R8 absorption probes | binary bar — absorbed = required field(s) added with no new machine kind; anything else = refuted (diff → campanas-lpl) |
 | P4 | liveness: barrier ordering acyclic + false-refusal rate measured over an independent corpus (53f adoption trees + separately authored adversarial declarations — the author-labeled fixture corpus alone is circular); self-extraction diff | no cycles; false-refusal rate reported, not asserted |
 
-Execution gate: P0 starts only after open questions 1–3 resolve (the
-stated defaults bind unless overridden). P0–P2 unblock campanas-hqy;
+Execution gate: format and language are pinned (EDN-as-data, Rust,
+external reader) — P0's remaining gate is the layout confirmation
+(default binds unless overridden). P0–P2 unblock campanas-hqy;
 P3 output feeds campanas-lpl; the whole checker is the oracle
 campanas-53f runs against bogart (must pass) and vandelay (must find
 D1/E1/E3).
 
 ## Open questions (operator)
 
-1. **Language:** Python as defaulted above — confirm or override.
-2. **Predicate grammar size:** minimal (equality/state-membership +
-   evidence-state checks) in P1 — enough, or is a known refusal
-   predicate already inexpressible?
-3. **Repo layout:** checker source home (`checker/` at root? `py/`?)
-   — repo is docs-only today.
-4. **bd title drift:** campanas-51x says "11 machines and 10
+1. **Repo layout** (the one remaining gate): checker crate at
+   `checker/` in this repo — confirm or override; binding default.
+2. **bd title drift:** campanas-51x says "11 machines and 10
    invariants" (written pre-industry-census); doc is at 17 machines /
    14 invariants + 2 probes. Title updated with the claim; flag if the
    count framing should change again post-P3.
+
+Resolved 2026-12-01 (this walkthrough): language — Rust with an
+external fail-closed EDN reader (separate repo); expression syntax —
+none, EDN data only; reader subset contract pinned (§EDN reader).
