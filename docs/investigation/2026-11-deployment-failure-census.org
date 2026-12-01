@@ -116,6 +116,30 @@ incident class was judged reachable. Grouped by the machine that should own it.
 | H4 | Duplicate/byte-identical handoff appends (churn) | specodelic REL session | append machine: dedupe check |
 | H5 | Deploy docs generated from assumptions, then contradicted by a live probe | vandelay session (ssh probe corrected the doc) | docs derived from probe state |
 
+* Controls that fired (negative controls, live — 2026-12-01)
+
+Collected while landing this census's own harvest — exactly the "guards that
+fired correctly" samples the Method section said were missing:
+
+- **NC1 — secrets gate refuses harvested corpus.** The 10-commit unpushed
+  sync range contained a gitleaks-flagged string; the pre-commit AND
+  pre-push gates both refused until the finding was verified. Verification
+  protocol that unblocked it: decode the candidate — it was a magyp.gob.ar
+  PUBLIC powerbi publish-to-web embed param ({"k":…,"t":…,"c":4}), not a
+  credential; 13 fingerprints allowlisted with the decode recorded in
+  .gitleaksignore. Witness: ryan repo, push ff27ed33→1d42a374. Failure mode
+  prevented: user-pasted public tokens harvested from conversations
+  reaching a public remote unverified. (Class: B6-adjacent enforcement
+  success — the gate chain here propagates refusals, unlike campanas B6.)
+- **NC2 — size gate refuses oversized index.** GitHub pre-receive refused
+  the push: a 197 MB rebuildable transcripts.db entered via 2 automated
+  sync commits (never previously in history). Remedied by contained rewrite
+  (filter-repo over the unpushed range only) + gitignore for
+  archive/catitas/data/index/. Witness: ryan, remote rejection then
+  1d42a374. Failure mode prevented: rebuildable artifacts sync'd into
+  canonical git past platform limits. (New census class candidate: I6 —
+  rebuildable artifact sync'd as if source-of-truth.)
+
 * Shape of the evidence
 
 - The mature systems (bogart) converged on the same five moves per failure:
