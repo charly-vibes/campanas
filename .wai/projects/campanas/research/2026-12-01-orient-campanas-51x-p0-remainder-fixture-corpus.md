@@ -1,0 +1,5 @@
+---
+tags: [pipeline-run:tdd-ro5-2026-12-01-campanas-51x-p0-remainder-expand-fixture-corpus-toward-16-invariant-table, pipeline-step:orient]
+---
+
+ORIENT: campanas-51x P0 remainder — fixture corpus expansion toward the 16-invariant table (docs/design/machine-table-barrier-dsl.md §Red→green). Current corpus: 26 tests cover inv-1/3/4 (enforcement propagation, outcome taxonomy, wait bounds) + v0.2 C1-C6 validators. Gaps with design-pinned surfaces: inv-10 authorization (R6 pin: principal + session-kind, NOT boolean :approved), inv-7 verification (normative shape :field + :not :stale), inv-13 non-empty-set (normative M-gate :state shape), inv-5/6/15 consistency named instances (default :relation = :equal path untested). R6/R7/R8 probe ABSORPTION stays P3 per phase table; corpus fixtures for their shapes are P0. New schema rules red-first: authorization requires principal identity refs + refuses boolean approval; precondition :state must be a symbol (shape-only; membership vs machine states stays RO5U-002 P1 defer).

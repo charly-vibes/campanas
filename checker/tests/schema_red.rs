@@ -512,6 +512,242 @@ fn relation_on_non_consistency_refused() {
     assert!(refusal.detail.contains("relation"), "{}", refusal.detail);
 }
 
+// ---- P0 fixture corpus: 16-invariant index (design §Red→green) ----
+//
+// Fixture index ↔ tests ↔ status. "schema-green" = refuse/pass decided by
+// the P0 schema today; "comparison P1/P2/P3" = the invariant's refuse
+// fixture needs extraction-bundle comparison and lands with the phase
+// that owns it. Every invariant below has at least one named refuse+pass
+// pair or an explicit deferral note (no silent gaps).
+//
+// | inv  | class                | tests                                                   | status |
+// |------|----------------------|---------------------------------------------------------|--------|
+// | 1    | Enforcement          | enforcement_{without_propagation,with_propagation}      | schema-green |
+// | 2    | Consistency          | consistency_relation_{unknown_refused,mutually_exclusive_passes} | schema-green; comparison P1 |
+// | 3    | Presence             | machine_outcome_non_symbol_refused, undeclared_empty_machine_requires_outcomes | schema-green |
+// | 4    | Freshness            | wait_without_bounds_refused, bounds_{missing,unknown}_on_expiry_refused | schema-green |
+// | 5    | Consistency          | consistency_default_relation_passes (below)             | schema-green; comparison P1 |
+// | 6    | Consistency          | (rides the :declared/:extracted refkey shape below)     | comparison P1 |
+// | 7    | Verification         | verification_field_not_stale_passes, verification_non_keyword_not_refused (below) | schema-green; comparison P1 |
+// | 8    | Presence             | (record registry is a verdict payload + host duty)      | deferred: no declaration surface yet |
+// | 9    | Presence             | operation_kind_bootstrap_accepted, declared_empty_machine_reference_refused | schema-green |
+// | 10   | Authorization        | authorization_{missing_principal,missing_session_kind,boolean_approved}_refused, authorization_principal_identity_passes (below) | schema-green |
+// | 11   | Enforcement+Verify   | enforcement propagation pair                            | schema-green; diff P2 |
+// | 12   | Verification         | (unlockable-join re-verify is comparison)               | comparison P2; R7 pin P3 |
+// | 13   | Non-emptiness        | non_empty_set_{normative_shape_passes,unknown_machine_refused}, precondition_state_non_symbol_refused (below) | schema-green; comparison P1 |
+// | 14   | Freshness            | stale_after_{on_non_freshness_refused,on_freshness_passes} | schema-green; creds-at-use P2 |
+// | 15   | Consistency          | secret_free_mutually_exclusive_passes (below)           | declared-witnessless; comparison P1 |
+// | 16   | Presence+Enforcement | (R8 probe absorption)                                   | P3 per phase table |
+
+/// inv-10 (R6 pin): authorization is an identifier — a precondition naming
+/// :principal and :session-kind is a shape the checker can reason about.
+#[test]
+fn authorization_principal_identity_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("authorization")),
+        (k("principal"), k("operator-id")),
+        (k("session-kind"), k("human")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("authorization with principal identity validates");
+}
+
+/// inv-10 refuse fixture: approval WITHOUT principal identity — an
+/// authorization nobody can attribute is not a shape the checker can
+/// reason about (fail-closed, Presence).
+#[test]
+fn authorization_missing_principal_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("authorization")),
+        (k("session-kind"), k("human")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("authorization without :principal must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("principal"), "{}", refusal.detail);
+}
+
+/// inv-10: identity is principal + session kind — a principal without a
+/// session kind is half an identifier.
+#[test]
+fn authorization_missing_session_kind_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("authorization")),
+        (k("principal"), k("operator-id")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("authorization without :session-kind must refuse");
+    assert!(refusal.detail.contains("session-kind"), "{}", refusal.detail);
+}
+
+/// inv-10 (R6): a boolean-style :approved key is exactly the anti-pattern
+/// the probe pins — approval is an identifier, never a checked flag.
+#[test]
+fn authorization_boolean_approved_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("authorization")),
+        (k("approved"), Value::Bool(true)),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("boolean :approved must refuse");
+    assert!(refusal.detail.contains("approved"), "{}", refusal.detail);
+}
+
+/// inv-7 pass fixture (normative shape): restore verification names the
+/// evidence field and what staleness would mean — :field + :not :stale.
+#[test]
+fn verification_field_not_stale_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("verification")),
+        (k("field"), k("drill-evidence")),
+        (k("not"), k("stale")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("verification with evidence field validates");
+}
+
+/// inv-7 refuse variant: a non-keyword :not silently changes the meaning
+/// of the verification — fail-closed, never ignored.
+#[test]
+fn verification_non_keyword_not_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("verification")),
+        (k("field"), k("drill-evidence")),
+        (k("not"), Value::Str("stale".into())),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("string :not must refuse");
+    assert!(refusal.detail.contains("not"), "{}", refusal.detail);
+}
+
+/// inv-13 pass fixture: the normative M-gate precondition — non-empty-set
+/// over a named field with the machine's declared state.
+#[test]
+fn non_empty_set_normative_shape_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("state"), k("green")),
+        (k("predicate"), k("non-empty-set")),
+        (k("field"), k("gate-set")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("normative non-empty-set precondition validates");
+}
+
+/// inv-13 refuse variant: the selector's machine must exist — an empty or
+/// unresolvable scope refuses at the schema (EDGE-001 rides every class).
+#[test]
+fn non_empty_set_unknown_machine_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-nonexistent")),
+        (k("predicate"), k("non-empty-set")),
+        (k("field"), k("gate-set")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("non-empty-set on unknown machine must refuse");
+    assert!(refusal.detail.contains("M-nonexistent"), "{}", refusal.detail);
+}
+
+/// inv-13 shape hygiene: :state in the normative shape is a symbol; a
+/// non-symbol :state silently changes what membership would be checked
+/// against (same failure-open direction as misplaced :relation/:propagation).
+/// Membership vs machine states stays the RO5U-002 P1 defer — this is the
+/// shape check only.
+#[test]
+fn precondition_state_non_symbol_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("state"), Value::Str("green".into())),
+        (k("predicate"), k("non-empty-set")),
+        (k("field"), k("gate-set")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("string :state must refuse");
+    assert!(refusal.detail.contains("state"), "{}", refusal.detail);
+}
+
+/// inv-5 fixture: digest consistency with NO :relation key — the default
+/// relation is :equal (documented, deterministic); the declared/extracted
+/// shape must validate without spelling the default out.
+#[test]
+fn consistency_default_relation_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-config")),
+        (k("predicate"), k("consistency")),
+        (k("declared"), k("install-digest")),
+        (k("extracted"), k("live-install-table")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("consistency with default :equal relation validates");
+}
+
+/// inv-15 fixture (declared-witnessless, R2): secret-free payload as a
+/// :mutually-exclusive relation — secret material and the published
+/// artifact never co-occur.
+#[test]
+fn secret_free_mutually_exclusive_passes() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-config")),
+        (k("predicate"), k("consistency")),
+        (k("relation"), k("mutually-exclusive")),
+        (k("declared"), k("secret-material")),
+        (k("extracted"), k("published-artifact")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    validate_declaration(&d, &table).expect("mutually-exclusive consistency validates");
+}
+
+/// inv-10 fail-closed completeness (RO5U fix): :approved is the anti-pattern
+/// key — on a NON-authorization precondition it must refuse too, not be
+/// silently ignored (same failure-open direction as misplaced :relation).
+#[test]
+fn misplaced_approved_on_non_authorization_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("non-empty-set")),
+        (k("field"), k("gate-set")),
+        (k("approved"), Value::Bool(true)),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("misplaced :approved must refuse");
+    assert!(refusal.detail.contains("approved"), "{}", refusal.detail);
+}
+
+/// RO5U fix: principal identity is authorization-scoped (inv-10, eight-class
+/// index) — riding another class silently changes what the identifier is
+/// for; refuse loudly instead.
+#[test]
+fn misplaced_principal_on_non_authorization_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("verification")),
+        (k("field"), k("drill-evidence")),
+        (k("principal"), k("operator-id")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("misplaced :principal must refuse");
+    assert!(refusal.detail.contains("principal"), "{}", refusal.detail);
+}
+
 // ---- v0.2 helpers ----
 
 fn rewrite_operation(d: Value, key: Value, new: Value) -> Value {

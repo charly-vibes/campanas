@@ -76,3 +76,56 @@
   Unresolved: pipeline approval; fixture corpus expansion; reader repo not started; RO5U defers live as P1 comments in schema.rs (states membership, required-barrier derivation, field-ref existence). Unknowns: none material.
   
   Refs: docs/design/machine-table-barrier-dsl.md (§EDN reader, §Red→green fixture pairs, §Implementation phases P0–P4); bd campanas-51x note = full state mirror (bd-primary).
+- 2026-12-01T19:02:21Z [id:709d6f1466d66ff5d35511c3f55d4ba0cad9e184d60c6f28197f14bc96ac0e50] (#resume-campanas-51x) Format: 1
+  Timestamp: 2026-12-01T19:02:06Z
+  Repo: ~/para/areas/dev/gh/charly/campanas (main)
+  HEAD: f06c54c (beads park note + export; worktree clean)
+  Session: 01a232a1-835c-77b3-a96a-fb30209c57c6
+  Task: campanas-51x — machine table + barrier DSL; v0.2 census absorption shipped, P0 remainder next
+  Previous entry: none
+  
+  Objective: formalize machine table + barrier DSL; absorb the 2026-12-01
+  expressibility census (campanas-ebq, closed) into design v0.2 and the
+  checker schema; then continue P0 fixture expansion and P1 core.
+  
+  Current phase: commit (shipped). tdd-ro5 run
+  "campanas v0.2: absorb expressibility census" completed + approved + wai
+  close done this session. Design doc is v0.2 (§v0.2 constructs C1-C6:
+  closed op-kinds deploy/bootstrap/rollback/rehearsal; typed bounds —
+  :wait requires :bounds{:max-wait,:on-expiry} making inv-4 mechanical;
+  :stale-after freshness-only + :ordered-by keyword; consistency
+  :relation qualifier equal/mutually-exclusive/superset-of/unique;
+  enforcement :propagation required; default-safety six-flag records,
+  completeness-only; declared-empty machine refs refuse loudly).
+  Checker: 26/26 green, zero warnings (schema.rs C1-C6 validators, 18
+  new tests in checker/tests/schema_red.rs, red→green confirmed,
+  RO5U pass with 2 fixes at fc8814a). Census trail:
+  docs/investigation/2026-12-dsl-expressibility-census.org (11 usable
+  providers; falsification bar met; F6 probes = P4 adversarial corpus
+  seed).
+  
+  Exact next action: expand fixture corpus toward the 16-invariant table
+  (P0 remainder) as the next red-green cycle — see design doc fixture
+  index; each new invariant gets refuse+pass fixture pairs. P1
+  comparison-time semantics stay BLOCKED on campanas-823 (external EDN
+  reader crate on pinned clojure-reader v0.7.2 — operator builds it in a
+  separate repo; contract in design §EDN reader).
+  
+  Constraints/authorization: conservative git profile — commits fine,
+  push needs explicit ask (3 repos touched today: campanas, pinky,
+  catitas — none pushed). TDD: red precedes production edits; every
+  commit references a beads id. keep-a-changelog bracket headings +
+  workspace [package] version satisfy the release-docs-fresh oracle.
+  no push, no deploy authorized.
+  
+  Ownership: campanas-51x claimed by charly vibes (kept — work committed);
+  bd note carries the same resume point (bd-primary).
+  
+  Validation: cargo test --workspace → 26 passed, 0 failed (2026-12-01,
+  post-tidy). Census dispatch/harvest machinery: catitas just
+  trigger/download/analyze worked end-to-end for slug
+  dsl-expressibility-census.
+  
+  Unknowns: whether campanas-823 reader work has started operator-side;
+  exact fixture format for parsed-EDN tests until the reader lands
+  (current tests build Values via constructors).

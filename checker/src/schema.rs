@@ -405,7 +405,9 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
     validate_bounds(name, i, p)?;
     validate_relation(name, i, p, class)?;
     validate_propagation(name, i, p, class)?;
+    validate_authorization(name, i, p, class)?;
     validate_evidence_params(name, i, p, class)?;
+    validate_state_shape(name, i, p)?;
     // reference keys, when present, must be field references (keywords)
     // P1 (deferred, 2nd RO5U pass): reference keys are not yet checked to
     // exist in :fields — a typo'd reference passes schema today and is
@@ -525,6 +527,65 @@ fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateCla
             "barrier {} precondition {}: :propagation only applies to :enforcement predicates",
             name, i
         )));
+    }
+    // RO5U fix: principal identity is authorization-scoped (inv-10) — the
+    // anti-pattern key :approved and the identifier refs :principal /
+    // :session-kind refuse on any other class instead of being silently
+    // ignored (the failure-open direction).
+    if class != PredicateClass::Authorization {
+        for key in ["approved", "principal", "session-kind"] {
+            if p.get(key).is_some() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :{} only applies to :authorization predicates (inv-10)",
+                    name, i, key
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The normative precondition shape carries :state (the machine state the
+/// barrier evaluates against); a non-symbol :state silently changes what
+/// membership would be checked against — fail-closed (membership vs machine
+/// states is the P1 defer, RO5U-002; this is the shape check only).
+fn validate_state_shape(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
+    if let Some(st) = p.get("state") {
+        if st.as_sym().is_none() {
+            return Err(Refusal::presence(format!(
+                "barrier {} precondition {}: :state must be a symbol/keyword (machine state)",
+                name, i
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// inv-10 (R6 pin): authorization is an identifier, never a checked flag.
+/// A precondition must name principal identity — :principal and
+/// :session-kind field references; a boolean-style :approved key is the
+/// anti-pattern itself and refuses even alongside a principal.
+fn validate_authorization(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
+    if class != PredicateClass::Authorization {
+        return Ok(());
+    }
+    if let Some(approved) = p.get("approved") {
+        return Err(Refusal::presence(format!(
+            "barrier {} precondition {}: :approved ({}) is not principal identity (inv-10: authorization is an identifier — :principal + :session-kind, never a checked flag)",
+            name,
+            i,
+            short(approved)
+        )));
+    }
+    for refkey in ["principal", "session-kind"] {
+        p.get(refkey)
+            .and_then(|v| v.as_sym())
+            .ok_or_else(|| {
+                Refusal::presence(format!(
+                    "barrier {} precondition {}: :authorization requires :{} as a field reference keyword (inv-10: approval without principal identity refuses)",
+                    name, i, refkey
+                ))
+            })?;
     }
     Ok(())
 }

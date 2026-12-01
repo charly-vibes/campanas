@@ -1,0 +1,11 @@
+run_id: tdd-ro5-2026-12-01-campanas-51x-p0-remainder-expand-fixture-corpus-toward-16-invariant-table
+pipeline: tdd-ro5
+topic: 'campanas-51x P0 remainder: expand fixture corpus toward 16-invariant table'
+created_at: '2026-12-01T19:08:22.353957224+00:00'
+current_step: 8
+approvals: {}
+epic: null
+child_issues: []
+child_runs: []
+handoff_artifact: null
+bypasses: []
