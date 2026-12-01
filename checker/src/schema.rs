@@ -473,24 +473,16 @@ fn validate_relation(name: &str, i: usize, p: &Value, class: PredicateClass) -> 
     if class != PredicateClass::Consistency {
         return Ok(());
     }
-    let relation = p
-        .get("relation")
-        .and_then(|v| v.as_sym())
-        .ok_or_else(|| {
-            Refusal::presence(format!(
-                "barrier {} precondition {}: :relation on :consistency must be a keyword",
-                name, i
-            ))
-        });
-    match relation {
-        Err(_) => Ok(()), // absent relation → default :equal
-        Ok(rel) => match (rel.ns.as_deref(), rel.name.as_str()) {
-            (None, "equal") | (None, "mutually-exclusive") | (None, "superset-of") | (None, "unique") => Ok(()),
-            _ => Err(Refusal::presence(format!(
-                "barrier {} precondition {}: unknown :relation {:?} (closed: equal, mutually-exclusive, superset-of, unique)",
-                name, i, rel.name
-            ))),
-        },
+    // absent relation → default :equal (documented, deterministic default)
+    let Some(rel) = p.get("relation").and_then(|v| v.as_sym()) else {
+        return Ok(());
+    };
+    match (rel.ns.as_deref(), rel.name.as_str()) {
+        (None, "equal") | (None, "mutually-exclusive") | (None, "superset-of") | (None, "unique") => Ok(()),
+        _ => Err(Refusal::presence(format!(
+            "barrier {} precondition {}: unknown :relation {:?} (closed: equal, mutually-exclusive, superset-of, unique)",
+            name, i, rel.name
+        ))),
     }
 }
 
