@@ -163,6 +163,20 @@ this repo depends on:
   a panic.
 - **Delivery:** P1 depends on the reader existing; tracked as a
   dependency bead on campanas-51x.
+- **Implementation basis (investigated 2026-12-01, campanas-823):** the
+  wrapper is built on the `clojure-reader` crate (v0.7.2, pinned
+  exactly — its span-bearing `parse` module is feature-unstable).
+  Feature pin: `default-features = false, features = ["std", "floats",
+  "unstable"]` — no `arbitrary-nums` (so `1N`/`1M`/`1M` decimals fail
+  located at parse) and no serde derive (upstream documents that derive
+  silently drops unrepresentable pairs — the failure-open direction).
+  The crate structurally preserves ratios as `Rational((i64,i64))`
+  (never coerced), errors on duplicate map/set keys, locates every
+  parse error (line/column/ptr), and handles `#_` natively. The
+  wrapper's conformance corpus must pin: metadata `^` refuses
+  (unsupported upstream — verify, don't assume), unknown tags refuse,
+  `Rational`/`Char`/`List` variants refuse, and every fixture parses
+  to the expected span-tagged Value.
 
 ### Core verdict contract
 
