@@ -151,6 +151,44 @@ something else?
 - Verdict: *adopt-declare* (schema field + one preflight check; rides
   campanas-51x + the harness).
 
+** R8 — Runtime constraints as a declared, owned surface (M-budget)
+
+- Witness (live): release_flip.sh hardcodes RESERVE_BYTES and
+  FLIP_HEALTHZ_TRIES — constraints declared-by-code, scattered, not data,
+  not carried with the artifact, not diffable; bogart G4 (disk exhaustion
+  mid-apply) is the same constraint undeclared in bogart's path. And the
+  repo's own firing negative controls (secrets gate + size gate, commit
+  c2a1fc1) are resource constraints enforced at admission — the pattern
+  already works here; R8 generalizes it.
+- Witness (industry): census anchors 2/5 — Cloudflare 2019's CPU budget
+  was real but inexpressible in the deploy system (no gate could reference
+  it); GitHub 2025-26 migration pool vs DB max_connections had no
+  deploy-time predicate. Provider triangulation (pinky trial
+  devops-requirements-survey, 2026-12-01): chatgpt — "a reusable contract
+  between an admission mechanism and external systems that supply
+  trustworthy evidence"; gemini — admission's four-part shape includes the
+  "authoritative policy/state snapshot"; mistral-work — campanas stays in
+  the Admission family; claude — quota P-facet = "declared bound,
+  externally enforced".
+- Thesis fit: strong, with a hard boundary. The survey refuted
+  *enforcement/observation* ownership (convergence, monitoring, budget
+  policy are other families); *declaration ownership* is admission-family
+  work — inv 6/11/5/13 applied to the constraint surface. Machine:
+  declared → extracted → enforcement-diffed → feasible-at-preflight →
+  carried-with-artifact → post-flip-verified (bounded read, inv 12 shape)
+  → consumed-by-exposure (halt predicates read declared values).
+- Invariant 15 candidate: "runtime constraints are declared and
+  enforcement-extracted; a mutating transition over a resource surface
+  without a declared constraint set refuses (empty set ≠ unbounded);
+  declared-but-unenforced is a finding; the set travels with the
+  artifact."
+- Does NOT claim: monitoring, reconciliation, budget policy decisions,
+  halt execution — those stay with observation/convergence/exposure
+  systems; this machine supplies their declared vocabulary.
+- Verdict: *adopt-declare* (schema block: {surface, declared bound,
+  extraction source, enforcement mechanism, feasibility check}; rides
+  campanas-51x + harness red test).
+
 * Anti-recommendations (do NOT add — evidence says refusal is wrong here)
 
 - *Dependency-update automation* (5/66 repos carry dependabot; bogart and
@@ -177,6 +215,7 @@ something else?
 | R5 | M-edge tunnel/DNS/cert | defer-declare | FLIP preflight probe |
 | R6 | Operator identity field | adopt now | 51x schema |
 | R7 | M-tool flip-tool pinning | adopt-declare | 51x + harness |
+| R8 | M-budget runtime-constraint declaration surface | adopt-declare (boundary: declaration only) | 51x schema + harness |
 
 * Falsifiable next steps (smallest first)
 
@@ -203,3 +242,11 @@ something else?
   next census round must test, not a census outcome.
 - No percentages are cited from the industry synthesis (case-duplicated
   statistic; cite patterns only), per the labeling rules.
+- R8 was added post-dispatch (2026-12-01, operator question): the pinky
+  trial tested constraint *enforcement* ownership (refuted: convergence,
+  observation, policy are other families) but not constraint *declaration*
+  ownership — R8's witnesses are the census anchors, the live hardcoded
+  bounds, and the firing size/secrets gates; the provider triangulation
+  cited above is chatgpt/gemini/mistral-work/claude positions on the
+  admission-contract shape, not verdicts on R8 itself. Treat R8 as
+  hypothesis the schema probe (campanas-51x) must absorb or refute.
