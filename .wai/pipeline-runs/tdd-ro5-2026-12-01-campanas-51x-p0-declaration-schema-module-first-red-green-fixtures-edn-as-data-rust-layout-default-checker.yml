@@ -1,0 +1,12 @@
+run_id: tdd-ro5-2026-12-01-campanas-51x-p0-declaration-schema-module-first-red-green-fixtures-edn-as-data-rust-layout-default-checker
+pipeline: tdd-ro5
+topic: 'campanas-51x P0: declaration schema module + first red-green fixtures (EDN-as-data, Rust, layout default checker/)'
+created_at: '2026-12-01T16:02:08.272774147+00:00'
+current_step: 9
+approvals:
+  ship-close: '2026-12-01T17:30:45.396808321+00:00'
+epic: null
+child_issues: []
+child_runs: []
+handoff_artifact: null
+bypasses: []
