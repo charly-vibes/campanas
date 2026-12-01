@@ -38,12 +38,15 @@ impl Sym {
 }
 
 /// An EDN value from the supported subset.
+///
+/// Deliberately NOT `#[non_exhaustive]` (2nd RO5U pass): adding a variant
+/// must break the reader wrapper's exhaustive match — that compile break
+/// is the forced audit trail for widening the reader contract.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Value {
     Nil,
     Bool(bool),
     Int(i64),
-    UInt(u64),
     /// IEEE-754 bits; the reader refuses NaN, so bits are total-ordered keys.
     FloatBits(u64),
     Str(String),
@@ -60,6 +63,9 @@ impl Value {
         Value::Keyword(Sym::kw(name))
     }
 
+    /// Reference semantics (2nd RO5U pass): schema references compare by
+    /// `Sym` — namespace-blind and keyword/symbol-blind. A namespaced table
+    /// key (`:ns/name`) will NOT match a bare reference (`:name`).
     pub fn as_sym(&self) -> Option<&Sym> {
         match self {
             Value::Keyword(s) | Value::Symbol(s) => Some(s),

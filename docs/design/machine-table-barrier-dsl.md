@@ -148,11 +148,15 @@ The reader lives in its own repo (operator-built, 2026-12-01 decision)
 and is consumed as a crate dependency — never vendored. The contract
 this repo depends on:
 
-- **Supported:** nil, booleans, i64/u64 integers, floats, strings,
-  keywords, symbols (opaque), vectors, maps, sets, comments, discard
-  `#_`, tagged literals `#inst`/`#uuid` (typed or tagged-opaque).
+- **Supported:** nil, booleans, i64 integers (u64 deliberately absent —
+  the pinned reader crate cannot produce them; larger literals fail
+  located at parse; do not widen without re-pinning the crate), floats,
+  strings, keywords, symbols (opaque), vectors, maps, sets, comments,
+  discard `#_`, tagged literals `#inst`/`#uuid` (typed or tagged-opaque).
 - **Refused, never coerced:** ratios, bigint/bigdecimal literals,
-  `^metadata`, unknown tags. Fail-closed reading: a value the reader
+  `^metadata`, unknown tags, `##Inf`/`##-Inf`/`##NaN` (an infinite bound
+  is semantically "unbounded" — inv-16 keeps empty set ≠ unbounded),
+  chars, lists. Fail-closed reading: a value the reader
   accepted is a value the checker compares without semantic loss; the
   failure-open direction (silent truncation, e.g. a ratio parsed as a
   float) is structurally closed.

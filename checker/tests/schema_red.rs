@@ -135,6 +135,25 @@ fn machine_outcome_non_symbol_refused() {
     assert!(err.detail.contains("bogus"), "refusal names the entry: {}", err.detail);
 }
 
+/// Fail-closed table shape: `:machines` that is not a map refuses.
+#[test]
+fn machine_table_non_map_refused() {
+    let table = map(vec![(k("machines"), vec(vec![k("M-gate")]))]);
+    let err = validate_table(&table).expect_err("non-map :machines must refuse");
+    assert!(err.detail.contains("machines"), "{}", err.detail);
+}
+
+/// Fail-closed table shape: a machine def that is not a map refuses.
+#[test]
+fn machine_def_non_map_refused() {
+    let table = map(vec![(
+        k("machines"),
+        map(vec![(k("M-gate"), Value::Str("nope".into()))]),
+    )]);
+    let err = validate_table(&table).expect_err("non-map machine def must refuse");
+    assert!(err.detail.contains("M-gate"), "{}", err.detail);
+}
+
 #[test]
 fn well_formed_table_and_declaration_validate() {
     let table = validate_table(&base_table()).expect("table validates");

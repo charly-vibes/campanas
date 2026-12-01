@@ -26,6 +26,8 @@ pub enum PredicateClass {
 }
 
 impl PredicateClass {
+    /// Closed vocabulary: unnamespaced only — a namespaced predicate
+    /// (`:schema/consistency`) refuses as unknown, by design.
     pub fn from_sym(s: &Sym) -> Option<PredicateClass> {
         match (s.ns.as_deref(), s.name.as_str()) {
             (None, "presence") => Some(PredicateClass::Presence),
@@ -74,6 +76,22 @@ pub struct MachineDef {
     // P1 (deferred, RO5U-002): `states` and transition guards land here when
     // barrier evaluation arrives; precondition `:state` membership is then
     // validated against `states`. Until then `:state` is unvalidated.
+}
+
+/// Short, 2am-readable rendering of a non-symbol value for refusal details.
+fn short(v: &Value) -> String {
+    match v {
+        Value::Str(s) => format!("string {:?}", s),
+        Value::Keyword(s) | Value::Symbol(s) => format!("sym {:?}", s.name),
+        Value::Bool(b) => format!("bool {:?}", b),
+        Value::Int(i) => format!("int {:?}", i),
+        Value::FloatBits(_) => "float".into(),
+        Value::Map(_) => "map".into(),
+        Value::Set(_) => "set".into(),
+        Value::Vector(_) => "vector".into(),
+        Value::Nil => "nil".into(),
+        Value::Tagged { .. } => "tagged".into(),
+    }
 }
 
 /// The four epistemic classes (declaration taxonomy, finding 1): every
@@ -144,8 +162,9 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             .map(|x| match x.as_sym() {
                 Some(sym) => Ok(sym.clone()),
                 None => Err(Refusal::presence(format!(
-                    "machine {}: outcome entry {:?} is not a symbol/keyword (fail-closed: never silently dropped)",
-                    id.name, x
+                    "machine {}: outcome entry {} is not a symbol/keyword (fail-closed: never silently dropped)",
+                    id.name,
+                    short(x)
                 ))),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -276,6 +295,9 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
         )));
     }
     // reference keys, when present, must be field references (keywords)
+    // P1 (deferred, 2nd RO5U pass): reference keys are not yet checked to
+    // exist in :fields — a typo'd reference passes schema today and is
+    // caught at comparison time by default-safety (unknown → refuse).
     for refkey in ["declared", "extracted", "field", "not"] {
         if let Some(rv) = p.get(refkey) {
             if rv.as_sym().is_none() {
