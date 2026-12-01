@@ -1,6 +1,6 @@
 #+title: DSL expressibility census — wild-style validation of design artifacts (DRAFT, pre-dispatch)
 #+date: 2026-12-01
-#+status: draft — prompt authored, dispatch pending (operator, via pinky/catitas)
+#+status: dispatched 2026-12-01 — prompt at catitas topics/dsl-expressibility-census/prompt.md; queue job 93fbfd9c (16 providers, daemon-dispatching); harvest = just download + just analyze; synthesis lands as 2026-12-01-dsl-expressibility-census.org
 #+method: replication of the wild shape used by pinky ~deployment-failure-census~ and ~devops-requirements-survey~ (multi-provider dispatch → trust rubric → S/P/N coding → merged synthesis with declared caveats)
 
 * Question
