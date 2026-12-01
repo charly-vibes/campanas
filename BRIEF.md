@@ -3,21 +3,27 @@
 ## Purpose / current state
 
 campanas models ecosystem deployments as parallel state machines with declared
-barriers, so every reachable state is known and every unmet precondition
-refuses before mutating. Currently: design draft + local failure census done;
-industry survey registered in pinky (`deployment-failure-census`), not yet run.
+barriers, so every state failure is refused before mutating. Position (per
+industry census 2026-12): admission-safety layer, complementary to exposure
+control — S-pre classes refused; exposure failures bounded via declared seam
+machines. Local census (41 witnesses) + industry synthesis (9 providers,
+~228 cases) done; model v0.1; next = checker + harness.
 
 ## Focus
 
-1. Run the industry survey through catitas; merge with S/P/N verdicts.
-2. Formalize the machine/barrier schema (declaration format + checker).
+1. Formalize the machine/barrier schema (declaration format + checker) with
+   the liveness meta-property.
+2. Falsify the S-pre taxonomy: code 50 public post-mortems (synthesis open
+   question 1).
 3. Validate the checker against bogart's pipeline (should pass) and vandelay's
    (should find D1/E1/E3 — the model proving it catches real gaps).
 
 ## In flight
 
 - census: pinky deployment-failure-census dossier registered 2026-11-30 (collected).
-- design: docs/design/parallel-deployment-machines.md v0 (10 invariants, 11 machines).
+- census: done — local (41 witnesses) + industry synthesis 2026-12-01
+  (9 providers, ~228 cases); design v0.1 absorbs verdicts (14 invariants,
+  17 machines, exposure seam declared).
 
 ## Next / ready
 

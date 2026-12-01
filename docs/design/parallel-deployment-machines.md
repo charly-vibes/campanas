@@ -1,11 +1,16 @@
-# Parallel deployment machines — design draft v0
+# Parallel deployment machines — design draft v0.1
 
-Status: draft, pre-implementation. Feeding evidence:
+Status: draft, informed by two evidence rounds. (1) Local census:
 `docs/investigation/2026-11-deployment-failure-census.org` (41 failure
-witnesses; count derived by `just census-check`, never hand-maintained) and
-the pinky investigation `deployment-failure-census` (industry survey, in
-flight — primary evidence; the local census is a single-operator hypothesis
-generator).
+witnesses; count derived by `just census-check`, never hand-maintained; a
+single-operator hypothesis generator). (2) Industry census:
+`docs/investigation/2026-12-industry-deployment-failure-census.md` (9 usable
+providers, ~228 cases, S-pre ≈ 23% / P ≈ 51% / N ≈ 25% — primary evidence).
+Headline outcome: campanas is an **admission-safety layer** — competent for
+pre-mutation state-consistency failures (S-pre classes) — and is designed to
+compose with, not replace, exposure control (canaries, error budgets,
+progressive delivery). Determinism claim scoped accordingly: no unannounced
+*state* failures; exposure failures are bounded, not refused.
 
 ## Definitions
 
@@ -62,12 +67,20 @@ One machine per concern, all executable in parallel where independent:
 | M-verify | post-conditions | liveness ∧ pinned-read → pass/fail |
 | M-record | attempt history | append per attempt (refusals kept forever) |
 | M-restore | undo path | previous-release-known → restored → verified |
+| M-migration | data/schema evolution (industry class #1) | compat-proven → expanded → backfilled → contracted |
+| M-exposure | rollout exposure (industry primitive) | unexposed → canary → ring-N → ramping → paused → promoted \| halted → rolled-back |
+| M-consumer | downstream compatibility | contract-window-declared → verified |
+| M-trust | artifact trust/provenance | (declared-empty in v0: signing/provenance) |
 | M-target | deploy targets (fleet) | declared-empty in v0: single-host only |
 | M-docs | docs == probed reality | generated-from-probe → stale-detected |
 
-M-credential and M-target are declared but **empty by design in v0**: their
-states exist so a declaration that needs them is checkable, while their
-transitions stay out of scope until the industry census verdicts arrive.
+M-migration, M-exposure, M-consumer, M-trust and M-target are declared but
+**empty-by-design in v0** (industry-census outcomes): their states exist so a
+declaration referencing them is checkable, while their transitions stay out
+of scope for v0 (single host + registries). M-exposure is the declared seam
+to progressive-delivery systems (Argo/Kayenta/LaunchDarkly class) — campanas
+refuses *before* mutation; the exposure system bounds *blast radius after*
+it; neither subsumes the other.
 
 ## Invariants (the refusal vocabulary)
 
@@ -96,8 +109,11 @@ stated as a machine-checkable precondition:
    config/probe, never from prose; a diff between declared and extracted is a
    finding — including cross-source consistency (gateway config vs surface
    registry). (kills B1, B2, B3, B4, B5, E3, G6, G7, H5)
-7. **Restore is pre-declared.** A machine may only enter a mutating state if
-   the undo path is already known and reachable. (kills D2, G1)
+7. **Restore is verified, not merely declared.** A machine may only enter a
+   mutating state if the undo path is known, reachable, *and proven — the
+   restore path carries its own drill/probe evidence* (GitLab 2017: backups
+   silently failing for weeks; a declared-but-never-tested restore is
+   undeclared). (kills D2, G1)
 8. **One record per attempt, append-only, dedupe-checked.** Refusals are the
    most valuable records; they are never pruned. (kills H2, H4)
 9. **First deploy is a first-class state.** Absence of previous state is a
@@ -117,10 +133,19 @@ stated as a machine-checkable precondition:
     post-join state is re-verified (published digest == artifact digest),
     and the conflict rule + rollback path are declared *before* the join.
     (kills F1, F2, F5, F6)
+13. **Empty destructive scope refuses.** An empty selector, empty set, or
+    absent filter presented to a destructive operation is a refusal, never
+    an expansion to "everything" (failure-closed inputs — Google satellite
+    wipe / Cloudflare BYOIP class, industry census anchor 6). Kills the
+    census class *empty-set-expands-to-all*; no local witness existed.
+14. **Credentials re-validate at the moment of use.** Freshness at preflight
+    does not carry: publish, install, and flip each re-check credential
+    liveness (Heroku 2022, Cloudflare 2019 SRE-creds-expired-mid-incident
+    class). Extends M-credential beyond a single check. (sharpens F5)
 
-Coverage: the twelve invariants tag all 41 census ids. The audit trail is
-mechanical: every id above appears in the census tables, and
-`just census-check` refuses when tables and prose drift.
+Coverage: invariants 1–12 tag all 41 local census ids (audited); 13–14 are
+industry-census additions (no local witnesses) and are tagged to their
+anchor cases in docs/investigation/2026-12-industry-deployment-failure-census.md.
 
 ## Join semantics
 
@@ -168,21 +193,29 @@ PUBLISH post-join := M-publish.post-verified(published digest == artifact digest
   here so the silence is declared, not accidental. The census decides
   out-of-scope vs missing-machine.
 - Fleet/multi-target rollout (canary percentages, regional skew) — M-target
-  is declared-empty in v0; this model is single-host + registries until the
-  survey verdicts say otherwise.
+  and M-exposure are declared machines with named states (industry census:
+  exposure control is the industry's primary safety primitive and cannot be
+  an afterthought), but their transitions are v1 scope; this model's v0
+  topology is single-host + registries, composing with external progressive-
+  delivery systems at the FLIP barrier.
 - Liveness meta-property (deadlock-freedom proofs between barriers, measured
   false-refusal rate) — required before the checker (roadmap 2) ships;
   invariant 11 applies to campanas' own checker too: it extracts what
   actually enforced and diffs it against what was declared.
+- Determinism scope note (industry census, headline): refusal-before-mutation
+  is the wrong primary tool for unknown-unknowns — failures that pass every
+  gate and emerge only under production load (Cloudflare 2019, Fastly 2021
+  class). The model's honest claim is admission safety: no unannounced state
+  failures, S-pre classes only; everything else is P (needs a machine this
+  design declares but does not implement) or N (out of v0 topology).
 
 ## Roadmap (tickets in beads)
 
-1. `census` — run the industry survey through catitas; merge into this doc
-   with S/P/N verdicts per failure class (the wild shape), **constrained to
-   the v0 topology (single host + registries)**, and including a
-   negative-control pass (error-free deployment sessions; guards that fired
-   correctly) so the merged census carries base rates, not just presence.
-   The local census is the hypothesis list; the survey is the evidence.
+1. `census` — **done 2026-12-01** (12/13 providers distilled, 9 usable;
+   merged synthesis: docs/investigation/2026-12-industry-deployment-failure-
+   census.md — S-pre ≈ 23% / P ≈ 51% / N ≈ 25%). Follow-on falsification
+   ticket: code 50 public post-mortems against the S-pre/P/N taxonomy
+   (synthesis open question 1).
 2. `model` — formalize the machine table + barrier DSL (schema first, then a
    checker that validates a deployment declaration against the machines),
    including the liveness meta-property (deadlock-freedom ordering, measured
