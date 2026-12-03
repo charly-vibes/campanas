@@ -1,0 +1,693 @@
+#+title: Post-mortem independent coding — protocol + batch 1 (campanas-0di)
+#+date: 2026-12-03
+#+source: independent coding of public deployment post-mortems; falsification test delegated from docs/investigation/2026-12-industry-deployment-failure-census.md (open question 1)
+#+sibling: local census docs/investigation/2026-11-deployment-failure-census.org; design docs/design/machine-table-barrier-dsl.md (§Red→green fixture pairs)
+
+* PROTOCOL (pre-registered 2026-12-03T21:18:21Z, before any incident was coded or searched)
+
+This section is frozen. The codings below are produced strictly under it. No
+threshold, rule, or template in this section may be revised to accommodate a
+verdict already written; protocol defects are recorded in the *Honesty notes*
+section instead.
+
+** Thesis under test
+
+The softened admission-safety thesis (per the 2026-12 census synthesis):
+campanas is a competent *pre-mutation state-consistency enforcer* — its S
+verdicts (re-labeled S-pre) should cluster on identity, gates, races,
+bootstrap, restore, records — while post-mutation blast-radius control (P)
+is the industry's dominant safety mechanism, and some classes (N) are
+outside both. Open question 1 of that census asks whether independent
+coding of public post-mortems reproduces this clustering. This file answers
+it, one batch at a time, to n=50.
+
+** Operational verdict definitions (decision tree, frozen)
+
+Apply in order; first YES wins. Every YES at Q1/Q2 must name a concrete
+mechanism; "some check somewhere would have helped" is not a verdict.
+
+- *Q1 → S-pre:* An admission-time refusal, expressible as a
+  *state-consistency comparison between declared fields and extractable
+  live/artifact fields*, would have refused the mutation or decisively
+  bounded the incident (bounded = restricted to a small declared scope
+  before fleet/global propagation). The expressible comparison set:
+  identity/digest declared-vs-live; declaration==extraction (declared
+  intent scope vs emitted command/config scope); degenerate or unbounded
+  destructive scope refusing (failure-closed inputs); required verification
+  evidence absent/stale (restore drill, gate execution, bounds) refusing
+  under default-safety; authorization as identifier. *Bar on Q1:* the
+  refusal must have a definable left-hand side at admission time. NOT
+  expressible at admission: behavior of code under production traffic
+  (unknown-unknowns), emergent distributed convergence, adversary actions,
+  judgment/policy calls with no state mismatch.
+- *Q2 → P:* Failing Q1, post-mutation *exposure/blast-radius controls* —
+  staged rollout/canary with halt predicates, kill switch, rollback,
+  resource/connection caps, rate limits, moment-of-use credential bounding —
+  would have prevented or decisively bounded it.
+- *Q3 → N:* Neither. The prevent lives outside the admission seam and
+  outside exposure control: distributed-state consistency, physical
+  substrate, determined adversaries, third-party governance.
+
+** Frozen thresholds and falsification criterion
+
+At corpus completion (n=50):
+
+- *KILL* the softened taxonomy if EITHER:
+  - (a) cluster purity: fewer than 2/3 (67%) of S-pre cases fall in the six
+    S-pre classes (identity/gates/races/bootstrap/restore/records), OR
+  - (b) refusal coverage: fewer than 30% of the corpus is
+    admission-refusable (S-pre verdict, or any verdict with a concrete
+    named invariant + predicate class refusal expression).
+- *SURVIVE* if both (a) and (b) hold at n=50.
+- If n(S-pre) < 3, (a) is unevaluable → record "unfalsified, unsupported";
+  survival then rests on (b) alone.
+- *Secondary (frozen, descriptive, non-killing):* ≥50% of P cases in
+  exposure/compatibility/credentials and ≥50% of N cases in
+  distributed-state/physical/adversarial/governance validate the predicted
+  class mapping.
+- *Threshold rationale (frozen):* 2/3 is the smallest majority that
+  distinguishes "clusters on" from "spread across". 30% matches the
+  softened thesis's own positioning: consensus S-pre share was ~22% and the
+  recommendation kept admission refusal as a load-bearing complementary
+  layer, so refusal expression must clear ~30% of the severe canon or the
+  model is niche. This batch (n≥15) is provisional; no kill/survive verdict
+  issues from it.
+
+** Machine class vocabulary (frozen)
+
+- S-pre classes: identity · gates · races · bootstrap · restore · records
+- P classes: exposure · compatibility · credentials
+- N classes: distributed-state · physical-substrate · adversarial ·
+  governance
+
+** Corpus selection criteria (frozen)
+
+- Public, primary, *written* incident analyses with an explicit causal
+  chain: vendor post-mortems, engineering blogs, official post-incident
+  reviews, regulatory orders. News-only coverage excluded.
+- Diversity at corpus completion: ≥25 distinct organizations, ≥3 eras
+  (2012–2026), ≥5 domains (CDN/edge, cloud substrate, source control,
+  CI/build, storage/data, registries, trading/finance).
+- One entry per root cause: near-duplicate mechanisms collapse into the
+  earliest well-documented case; no two entries share a root cause.
+- Scope: change-attributable or within the machine vocabulary (identity,
+  gates, races, bootstrap, restore, records, exposure, compatibility,
+  credentials, distributed-state, migration). Pure acts of god excluded.
+- Pre-declared anchors (must be coded whatever verdict they earn, to
+  prevent cherry-picking): Knight Capital 2012 · GitLab 2017 · Cloudflare
+  2019-07 (regex) · AWS S3 us-east-1 2017 · Fastly 2021-06 · Facebook
+  2021-10 · GitHub 2018-10 · Render 2026-10 (migration/rollback asymmetry).
+
+** Independence rule (frozen)
+
+Each case is coded only from the causal chain written in this file,
+composed from its cited primary post-mortem, *before* the verdict is
+written. The 2026-12 census's per-case verdicts are not consulted during
+coding and may not be copied or inverted as a shortcut; where the census
+cites a fact, the fact is re-verified from the primary source. Verdicts
+are not edited after the tally is taken; a post-tally correction is
+appended as a dated amendment inside the affected entry.
+
+** Coding template (frozen)
+
+Each entry: org + date · real source URL (verified by web search, with
+observed-at timestamp) · causal chain 3–5 sentences from the post-mortem ·
+verdict + ≤2-sentence rubric justification · machine class ·
+admission-refusable? (invariant/predicate class, or why not) · blast-radius
+note.
+
+* Batch 1 codings (n=18)
+
+All URLs observed 2026-12-03T21:29:28Z by web search; entries are ordered by
+incident date. Each verdict was written from the entry's causal chain before
+the tally (§Batch tally) was composed.
+
+** 01 · Knight Capital — 2012-08-01 — S-pre (identity)
+
+- *Source:* SEC Administrative Proceeding File No. 3-15570, Release No.
+  70694 (2013-10-16), In the Matter of Knight Capital Americas LLC —
+  https://www.sec.gov/litigation/admin/2013/34-70694.pdf
+- *Causal chain:* To fix bugs in its SMARS order-router, Knight deployed
+  replacement code to its eight production SMARS servers on the morning of
+  2012-08-01; on one of the eight servers the deployment script failed to
+  complete, leaving the old binary — containing Power Peg, a defunct 2003
+  trading function — in place with the repurposed flag that had activated
+  it. No post-deployment verification confirmed the new artifact had landed
+  on all eight servers before trading opened. When the repurposed flag
+  reached the fleet at the open, seven servers ran the new logic while the
+  eighth exercised dead Power Peg code, sending millions of errant orders
+  for ~45 minutes until staff re-routed traffic, for a net loss of roughly
+  $460M. The SEC order finds Knight's deployment practice lacked testing
+  and post-deployment verification of the software's operation.
+- *Verdict: S-pre.* The fatal mismatch was extractable before trading:
+  declared "all 8 servers carry the new build" vs live 7/8 — an admission
+  identity check refuses the day's rollout before any order fires, so the
+  incident never starts.
+- *Machine class:* identity
+- *Admission-refusable?:* yes — inv-5/inv-6/inv-12 (Consistency +
+  Verification): per-target artifact inventory extracted vs declared
+  rollout set.
+- *Blast radius:* one-server omission → 45 min of market-wide errant flow
+  and firm-fatal losses; bounded mid-flight only by manual traffic
+  re-routing.
+
+** 02 · npm (left-pad) — 2016-03-22 — N (governance)
+
+- *Source:* npm blog, "kik, left-pad, and npm" (2016-03) —
+  https://blog.npmjs.org/post/141577284765/kik-left-pad-and-npm
+- *Causal chain:* After a naming dispute with Kik, a maintainer unpublished
+  all of his npm modules, including left-pad; npm observed "hundreds of
+  failures per minute" as dependent projects — and their dependents' —
+  builds broke worldwide. npm intervened and restored the package, but many
+  consumers had pinned the transitive dependency to an exact version, so
+  re-publication did not propagate to already-pinned builds and failures
+  continued. npm's durable fix was policy, not mechanism: a tightened
+  unpublish policy requiring registry involvement for packages with
+  dependents.
+- *Verdict: N.* No declared-vs-live state mismatch existed — the unpublish
+  was authorized and well-formed; the damage is governance of a public
+  commons. Post-mutation bounding also fails decisively: the consumers'
+  exact pins were both the cause of spread and the obstacle to healing, so
+  no exposure control bounds it.
+- *Machine class:* governance
+- *Admission-refusable?:* no — a dependents-count threshold is a policy
+  judgment, not a state-consistency comparison; consumers' pinning behavior
+  is not the registry's extractable state.
+- *Blast radius:* one 17-line package → thousands of broken builds
+  worldwide; healing gated by ecosystem-wide pins outside registry control.
+
+** 03 · GitLab — 2017-01-31 — S-pre (restore)
+
+- *Source:* GitLab, "Postmortem of database outage of January 31"
+  (2017-02-10) —
+  https://about.gitlab.com/2017/02/10/postmortem-of-database-outage-of-january-31/
+- *Causal chain:* Troubleshooting spam-driven load on GitLab.com, an
+  engineer saw replication lagging hours behind, decided to wipe the
+  secondary and resync, and ran ~rm -rf~ on what they believed was the
+  secondary — it was the primary; ~300GB of production data was removed
+  within seconds. Of five backup/replication mechanisms, none was working
+  as believed: daily backups silently produced near-empty archives (a
+  ~pg_dump~ version mismatch), the LVM snapshot covered the wrong data, and
+  restore from the 6-hour-old snapshot recovered only ~4.5GB. The site took
+  ~18 hours to restore and ~6 hours of customer data was permanently lost.
+- *Verdict: S-pre.* The destructive maintenance had no verified undo path —
+  declared "backups working" vs extractable evidence of empty/stale backup
+  artifacts — so an admission check refuses the ~rm -rf~ until a fresh
+  restore drill passes; the host-identity mismatch (declared secondary vs
+  live primary connection) was equally extractable.
+- *Machine class:* restore
+- *Admission-refusable?:* yes — inv-7 (Verification: undo path declared,
+  drill evidence absent/stale) + inv-5 (identity of the mutation target).
+- *Blast radius:* one terminal session → total primary loss; recovery
+  bounded by an untested restore path; 6h of writes unrecoverable.
+
+** 04 · AWS S3 us-east-1 — 2017-02-28 — S-pre (gates)
+
+- *Source:* AWS, "Summary of the Amazon S3 Service Disruption in the
+  Northern Virginia (US-EAST-1) Region" —
+  https://aws.amazon.com/message/41926/
+- *Causal chain:* An authorized internal command intended to remove a
+  small number of servers from a subsystem supporting the S3 billing
+  process used incorrectly-typed parameters and removed a much larger set —
+  including two subsystems critical to S3's metadata/index and placement
+  paths. Those subsystems required full cold restarts plus extensive
+  integrity checks on metadata, so S3 in us-east-1 served high error rates
+  for over three hours while dependent AWS services and large parts of the
+  internet failed with it. AWS's stated remediation is a rate-limiting
+  tool that caps how many servers can be removed from a subsystem.
+- *Verdict: S-pre.* The command's resolved removal set was extractable
+  against its declared intent; an admission scope check (declared
+  intended-scope vs extracted command-scope) refuses the over-removal, and
+  AWS's own fix is exactly that cap.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-6 (declaration==extraction on the
+  resolved removal set) + inv-13 (unbounded destructive scope refuses);
+  predicate Consistency/Non-emptiness.
+- *Blast radius:* one mistyped parameter → metadata subsystems cold
+  restart → us-east-1 S3 (and everything leaning on it) degraded for
+  hours; blast radius amplified by the internet's us-east-1 dependency.
+
+** 05 · Azure DevOps (VSTS) — 2018-09-04 — N (physical-substrate)
+
+- *Source:* Azure DevOps SRE, "Postmortem: VSTS 4 September 2018"
+  (2018-09-10) —
+  https://devblogs.microsoft.com/devopsservice/postmortem-vsts-4-september-2018/
+- *Causal chain:* A storm with lightning strikes in southern Texas caused
+  voltage sags and swells that impacted datacenter cooling; automated
+  integrity procedures entered a structured power-down, taking every VSTS
+  scale unit in South Central US down for 21+ hours, with recovery gated on
+  Azure restoring the datacenter. Failover could not substitute: only
+  Azure Storage could fail over the geo-redundant storage (and would not,
+  to avoid data loss), and cross-region synchronous replication had been
+  rejected on write-latency grounds. Central single-instance services
+  (the Release Management host for US users, Marketplace) made the impact
+  global, and the status page and incident tooling themselves ran in the
+  failed region.
+- *Verdict: N.* A physical substrate event: no pre-mutation state to
+  compare and no exposure control that bounds a datacenter power-down; the
+  prevent (Availability Zones, replication redesign) is topology
+  architecture outside the admission seam.
+- *Machine class:* physical-substrate
+- *Admission-refusable?:* no — nothing mutable at the deploy seam caused
+  or bounded this; blast radius was set by regional topology (no zones,
+  single-instance central services).
+- *Blast radius:* one region's power-down → 21h regional outage plus
+  global product impact via central services; recovery pinned to provider
+  restoration.
+
+** 06 · GitHub — 2018-10-21 — S-pre (races)
+
+- *Source:* GitHub, "October 21 post-incident analysis" (2018-10-30) —
+  https://github.blog/news-insights/company-news/oct21-post-incident-analysis/
+- *Causal chain:* During routine replacement of failing 100G optical
+  equipment, connectivity between GitHub's East Coast hub and its primary
+  East Coast data center dropped for 43 seconds. Their MySQL orchestrator
+  (Orchestrator, Raft-based) re-formed quorum among nodes outside the
+  partition and failed clusters over to West Coast primaries; when
+  connectivity returned, the application tier began writing to the new West
+  primaries while East replicas still held a few seconds of unreplicated
+  writes — a split brain neither side could safely surrender, so GitHub
+  chose fail-forward to preserve user data. Recovery required restoring
+  multi-terabyte clusters from remote backups and resynchronizing both
+  coasts: 24h11m of degraded service, no user data lost.
+- *Verdict: S-pre.* GitHub's own first corrective measure — configure
+  Orchestrator to refuse cross-region primary promotion — is an admission
+  scope refusal on a mutating topology transition (declared region-local
+  failover scope vs requested cross-region promotion), and with the
+  transition refused the 43-second partition stays a 43-second blip.
+  The divergent-write race that caused all damage exists only if the
+  ungated transition runs.
+- *Machine class:* races
+- *Admission-refusable?:* yes — declared transition-scope invariant vs the
+  requested promotion (scope/Authorization predicate); the post-incident
+  analysis's fix #1 is the refusal rule itself.
+- *Blast radius:* 43-second partition → dual-primary split brain across
+  the country → 24h degradation; recovery required choosing data integrity
+  over availability.
+
+** 07 · Cloudflare (IID/Verizon route leak) — 2019-06-24 — N (distributed-state)
+
+- *Source:* Cloudflare, "How Verizon and a BGP Optimizer Knocked Large
+  Parts of the Internet Offline Today" (2019-06-24) —
+  https://blog.cloudflare.com/how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-today
+  (deep-dive:
+  https://blog.cloudflare.com/the-deep-dive-into-how-verizon-and-a-bgp-optimizer-knocked-large-parts-of-the-internet-offline-monday )
+- *Causal chain:* A small ISP used a BGP route optimizer that re-advertised
+  Cloudflare's address space as its own; Verizon accepted and propagated
+  the invalid announcements without origin filtering, blackholing traffic
+  destined for Cloudflare (and others) worldwide. Cloudflare's edge could
+  not fix this unilaterally — the bogus routes lived in third-party
+  networks and withdrawal required action by the announcing and transit
+  networks. Cloudflare's analysis campaigns for RPKI origin validation as
+  the durable fix — an inter-domain routing-security upgrade adopted by
+  third parties, not a deploy-time check.
+- *Verdict: N.* The mutating actor was another network's control plane: no
+  admission check in Cloudflare's deploy seam observes the leak before it
+  propagates, and prevention is third-party governance (RPKI adoption).
+- *Machine class:* distributed-state (inter-domain routing) / governance
+- *Admission-refusable?:* no — the mutation happened in networks Cloudflare
+  neither declares nor extracts; nothing at its own seam refused.
+- *Blast radius:* one ISP's optimizer + one transit provider's missing
+  filter → global reachability loss for a major CDN until the routes were
+  withdrawn.
+
+** 08 · Cloudflare (WAF regex) — 2019-07-02 — S-pre (gates)
+
+- *Source:* Cloudflare, "Details of the Cloudflare outage on July 2, 2019"
+  — https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019
+- *Causal chain:* At 13:42 UTC an engineer's XSS-detection WAF rule change
+  was deployed globally by the automated pipeline after CI passed; the
+  rule's regular expression backtracked catastrophically and exhausted the
+  CPU of every core serving HTTP/HTTPS traffic worldwide within minutes
+  (502s globally for ~27 minutes). The post-mortem's own cause list: the
+  runaway-CPU protection for WAF regex evaluation had been silently removed
+  during a refactoring weeks earlier; the test suite measured blocking
+  behavior but had no CPU profiling; and the SOP by design allowed WAF
+  rules to skip the staged (DOG/PIG/Canary) rollout and push globally in
+  ~2.3s via Quicksilver. A "global terminate" fixed serving at 14:07; the
+  fix list re-introduces the CPU protection, adds rule performance
+  profiling, and switches to engines with run-time guarantees.
+- *Verdict: S-pre.* The decisive state fact was extractable: the declared
+  CPU-runaway protection was absent from the live enforcement chain — an
+  undeclared bypass (inv-11 shape) — so admission refuses the
+  unbounded global push over a constraint-less resource surface until the
+  guard is restored or the rollout is staged. Residual named honestly: the
+  rule's own CPU behavior remains unknowable at admission; the bounding
+  rests on the extracted enforcement mismatch, not on preflight proof of
+  the regex.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-11 (enforcement extracted and diffed:
+  declared guard absent from live chain) + inv-16 (resource surface with
+  empty constraint set ≠ unbounded; empty set refuses the unbounded push).
+- *Blast radius:* one rule → every CPU core serving HTTP/HTTPS worldwide →
+  27 minutes of global 502s; recovery via global terminate only after
+  internal auth/tooling failures slowed response.
+
+** 09 · Google Cloud — 2020-12-14 — S-pre (records)
+
+- *Source:* Google Cloud, Infrastructure Components Incident #20013
+  (published 2020-12-18/22) —
+  https://status.cloud.google.com/incident/zall/20013
+- *Causal chain:* During a migration of the User ID Service to a new quota
+  system, parts of the old quota system were left in place and reported the
+  service's storage usage as 0. When a grace period on quota enforcement
+  expired, the automated quota system reduced the User ID Service's quota
+  toward the false reported usage; the account database's Paxos leader
+  could no longer write, reads became outdated, and the security design
+  that rejects requests on outdated data turned that into a global
+  authentication outage of 47 minutes affecting virtually all Google
+  sign-in. Google's existing safety checks — including "don't lower quota
+  below usage" — were each defeated by the single false input: reported
+  usage of zero for one service.
+- *Verdict: S-pre.* The mutation's decisive input was a state record
+  contradicting live state (declared usage 0 vs extractable actual usage);
+  an admission consistency check on the quota change's evidence refuses the
+  reduction — it is Google's own "lowering quota below usage" check with
+  correct extraction.
+- *Machine class:* records
+- *Admission-refusable?:* yes — inv-6 (Consistency; evidence_state =
+  contradicted): declared usage record vs extracted live usage feeding the
+  quota-change admission.
+- *Blast radius:* one stale migration artifact → the identity plane for
+  all of Google → ~47 min global auth outage; recovery required disabling
+  quota enforcement per datacenter.
+
+** 10 · Codecov — 2021-04-01 — S-pre (identity)
+
+- *Source:* Codecov, "Post-Mortem / Root Cause Analysis (April 2021)"
+  (published 2021-06-08) — https://about.codecov.io/apr-2021-post-mortem/
+- *Causal chain:* An attacker extracted an HMAC key for a Google Cloud
+  Storage service account from an intermediate layer in Codecov's public
+  self-hosted Docker image, then used that key to modify the Bash Uploader
+  script in Google Cloud Storage so it was served to end users with
+  malicious changes that exported CI environment variables (credentials)
+  to the attacker. The tampered artifact served from January 31 to April 1
+  undetected by Codecov; detection came from a customer performing SHA256
+  checking who noticed the served script did not match the published
+  digest. Remediation includes squashed/multistage Docker builds, alerting
+  on changes to the GCS assets, and a new signed, SHASUM-verifiable binary
+  uploader.
+- *Verdict: S-pre.* The served uploader was an artifact whose identity
+  contradicted its declared build — exactly the SHA256 mismatch a customer
+  found by hand; publication-time identity comparison (declared build
+  digest vs extracted served digest) refuses the tampered artifact before
+  it ships, so the malicious code never reaches any CI run.
+- *Machine class:* identity
+- *Admission-refusable?:* yes — inv-5/inv-6 (Consistency): digest
+  declared-vs-served at the distribution point; the validation method
+  existed but was not enforced at publication (missing gate, inv-11 shape).
+- *Blast radius:* one GCS path → two months of every Bash-Uploader CI
+  run's secrets exposed; remediation required mass customer credential
+  rotation.
+
+** 11 · Fastly — 2021-06-08 — P (exposure)
+
+- *Source:* Fastly, "Summary of June 8 outage" —
+  https://www.fastly.com/blog/summary-of-june-8-outage (incident window:
+  https://www.fastlystatus.com/incident/373771 )
+- *Causal chain:* A software deployment begun May 12 introduced a latent
+  bug in Fastly's edge configuration-processing code. On June 8 a customer
+  pushed a valid configuration change that carried the specific pattern
+  triggering the bug, and the triggered error cascaded as POPs processed
+  the configuration, taking ~85% of Fastly's network offline for about an
+  hour. Fastly detected the disruption within one minute, identified the
+  triggering configuration, and disabled the buggy processing path with a
+  global kill switch, restoring the network within the hour.
+- *Verdict: P.* The configuration was valid and the failure was code
+  behavior on that input — no declared-vs-live mismatch exists to refuse —
+  so the prevent is exposure machinery: staged config propagation with
+  error-rate halts and the global kill switch that actually bounded it.
+- *Machine class:* exposure
+- *Admission-refusable?:* no — latent behavior on a valid input; admission
+  has no mismatching state, only an unbounded global propagation path,
+  which is exactly what staged rollout + halt predicates bound.
+- *Blast radius:* one customer config → 85% of a global CDN dark ~1 hour
+  (news, government, major platforms); bounded by kill switch, not by any
+  preflight proof.
+
+** 12 · Facebook — 2021-10-04 — S-pre (gates)
+
+- *Source:* Engineering at Meta, "More details about the October 4
+  outage" (2021-10-05) —
+  https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/
+- *Causal chain:* During routine backbone maintenance, a command issued
+  with the intention to assess the availability of global backbone capacity
+  unintentionally took down all connections in the backbone, disconnecting
+  Facebook's data centers globally; edge DNS servers, unable to reach the
+  data centers, withdrew their BGP advertisements, making the platform
+  unreachable from the internet. The post-mortem states that systems are
+  designed to audit commands like these to prevent such mistakes, "but a
+  bug in that audit tool prevented it from properly stopping the command."
+  Recovery took ~6 hours because backbone and DNS loss also broke internal
+  tools, out-of-band access, and physical data-center entry.
+- *Verdict: S-pre.* The audit gate existed precisely to refuse commands
+  like this one and did not enforce — the ran-but-did-not-enforce shape —
+  so extracting the audit tool's enforcement (or diffing the command's
+  emitted global-withdraw scope against its declared availability-check
+  intent) refuses the command and the incident never starts.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-11 (Enforcement+Verification: declared
+  audit duty vs extracted non-enforcement) + inv-6 (emitted-config scope vs
+  declared intent) + inv-13 (global destructive scope refuses).
+- *Blast radius:* one maintenance command → global backbone withdrawal →
+  platform-wide DNS collapse → ~6h outage whose recovery required physical
+  presence; internal recovery tooling failed with the platform.
+
+** 13 · AWS us-east-1 — 2021-12-07 — N (distributed-state)
+
+- *Source:* AWS, "Summary of the AWS Service Event in the Northern
+  Virginia (US-EAST-1) Region" — https://aws.amazon.com/message/12721/
+- *Causal chain:* An automated activity to scale capacity of a service
+  hosted in us-east-1's main AWS network backbone cell zone triggered
+  unexpected behavior from a large number of clients in that zone, and the
+  resulting surge overwhelmed network devices; partial impairments
+  snowballed as endpoints retried, degrading the region's control plane
+  and, through it, service after service — including AWS's own status
+  tooling. Recovery required manual work to remove overwhelmed devices and
+  protect them while traffic drained. AWS's committed fixes center on
+  event/status-plane resiliency and cell isolation — architecture, not a
+  refused change.
+- *Verdict: N.* The triggering automation was well-formed with no
+  extractable pre-mutation state mismatch, and the cascade is emergent
+  regional load behavior that staging or capping the mutation cannot
+  decisively bound — any us-east-1 slice serves the same client mass.
+- *Machine class:* distributed-state
+- *Admission-refusable?:* no — emergent automation×substrate interaction;
+  the bounding mechanisms (cell isolation, shedding) are architecture-level.
+- *Blast radius:* one automated scaling action in one cell → region-wide
+  control-plane failure → global dependency cascade, with the status page
+  among the casualties.
+
+** 14 · CircleCI — 2023-01-04 — P (credentials)
+
+- *Source:* CircleCI, "CircleCI incident report for January 4, 2023
+  security incident" (2023-01-13) —
+  https://circleci.com/blog/jan-4-2023-incident-report
+- *Causal chain:* Malware on a CircleCI engineer's laptop stole an
+  SSO/OTP-backed session cookie (2FA had been recently backed up to the
+  machine), giving an attacker an authenticated session to CircleCI
+  production systems that remained usable for weeks. On January 4 the
+  attacker used it to reach storage holding customer environment variables
+  and stole them, along with encryption keys, for an unknown set of
+  customers. No deploy-time
+  state was corrupted and nothing was mis-declared: the access moved
+  through a valid session inside the trust boundary. Response forced mass
+  rotation of customer secrets.
+- *Verdict: P.* No declared-vs-live mismatch exists to refuse — the
+  compromise is a stolen credential used inside the boundary — so the
+  prevent is credential blast-radius machinery: short-lived scoped
+  credentials and moment-of-use revalidation (inv-14 shape), bounding what
+  any one session can touch.
+- *Machine class:* credentials
+- *Admission-refusable?:* no — state-consistent access by an adversary;
+  deploy admission was never the failed layer.
+- *Blast radius:* one laptop's session token → production storage →
+  every affected customer's stored secrets; remediation = industry-wide
+  rotation.
+
+** 15 · Cloudflare (Workers KV) — 2025-06-12 — N (distributed-state)
+
+- *Source:* Cloudflare, "Cloudflare service outage June 12, 2025" —
+  https://blog.cloudflare.com/cloudflare-service-outage-june-12-2025
+- *Causal chain:* A third-party cloud provider outage took down part of
+  the underlying storage of Workers KV, whose "coreless" design still
+  depends on a central source-of-truth store; cold reads and writes failed
+  (90%+ of KV requests), and because Access, Gateway, WARP, the Dashboard,
+  Turnstile, Workers AI and more all sit on KV — several with explicit
+  fail-closed designs — the failure cascaded into a 2h28m platform outage.
+  Cloudflare acknowledged the exposure: during KV's re-architecture a
+  storage provider had been removed, leaving "a gap in coverage which was
+  exposed during this incident" — a single point of failure. Mitigation
+  was load-shedding and kill switches while waiting out the vendor.
+- *Verdict: N.* The trigger was a substrate failure in a dependency
+  Cloudflare does not operate, with no Cloudflare-side mutation to refuse
+  and no exposure control that prevents a vendor outage; the prevent is
+  dependency architecture (provider redundancy, progressive re-enable) —
+  their own committed fixes.
+- *Machine class:* distributed-state
+- *Admission-refusable?:* no — nothing at the deploy seam mutated; the
+  blast radius was set by the KV dependency fan-out.
+- *Blast radius:* one vendor's outage → KV single point of failure →
+  platform-wide fail-closed cascade; kill switches bounded symptoms, not
+  the cause.
+
+** 16 · Azure Front Door — 2025-10-29 — P (exposure)
+
+- *Source:* Microsoft, "Post Incident Review (PIR) — Azure Front Door —
+  Connectivity issues across multiple regions", Tracking ID YKYN-BWZ —
+  https://azure.status.microsoft/status/history?trackingId=YKYN-BWZ
+- *Causal chain:* Customer configuration changes performed across two
+  control-plane build versions generated metadata that was individually
+  valid but mutually incompatible, exposing a latent asynchronous bug in
+  the AFD data plane. The crash surfaced only after the configuration had
+  passed stage validations — health signals were positive at each ~1-minute
+  stage — so the incompatible metadata propagated to the majority of the
+  global fleet within ~4 minutes and even replaced the Last-Known-Good
+  snapshot; customer impact ran 15:41 UTC to 00:05 UTC (~8.5h) across AFD,
+  CDN, and dozens of downstream Microsoft services. Repairs are entirely
+  exposure machinery: synchronous processing before advancing, a
+  pre-canary stage, longer bake time, decoupling config processing from
+  serving instances, and micro-cell segmentation.
+- *Verdict: P.* The incompatibility is latent asynchronous behavior with no
+  pre-mutation state mismatch to extract — configs valid, consumers
+  current, validation gates present and passing — so the prevent is exactly
+  the canary/halt/bake machinery that fired too late and was subsequently
+  strengthened.
+- *Machine class:* exposure (with a compatibility slice: the cross-build
+  metadata skew motivates version-spanning staged validation; noted, not
+  the verdict driver)
+- *Admission-refusable?:* no — the failure escaped every pre-production
+  signal by construction (asynchronous); admission has no mismatching
+  state, only too-short observation windows.
+- *Blast radius:* two valid config edits → fleet-wide edge crashes + a
+  poisoned Last-Known-Good → ~8.5h global ingress outage; automated
+  rollback pointed at the bad config, so recovery required manual LKG
+  surgery.
+
+** 17 · Cloudflare (Bot Management feature file) — 2025-11-18 — S-pre (gates)
+
+- *Source:* Cloudflare, "Cloudflare outage on November 18, 2025" —
+  https://blog.cloudflare.com/18-november-2025-outage
+- *Causal chain:* A permissions change to a ClickHouse cluster (deployed
+  11:05 UTC) made an unfiltered metadata query return duplicate rows, so
+  the Bot Management feature file — regenerated every 5 minutes and
+  auto-propagated fleet-wide — more than doubled in size. The proxy's
+  runtime limit of 200 features (enforced only at consumption, where it
+  panicked) had no admission-time counterpart, so oversized files reached
+  machines and 5xx'd all core traffic through them; for a period good and
+  bad files alternated as generation raced the permission rollout, and
+  detection was delayed by a coincidental status-page outage that looked
+  like a DDoS. Recovery required stopping propagation, force-inserting a
+  known-good file, and restarting proxies; the fix list includes
+  "hardening ingestion of Cloudflare-generated configuration files in the
+  same way we would for user-generated input" and more global kill
+  switches.
+- *Verdict: S-pre.* The fatal property was extractable at generation: the
+  declared feature budget (≤200, already a live-enforced runtime
+  constraint) vs the generated file's actual row count — moving the same
+  check to the distribution queue refuses propagation of the oversized
+  file and keeps the fleet on the last-known-good artifact.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-16 (runtime constraint declared +
+  enforcement-extracted; unbounded propagation over an undeclared budget
+  refuses) + inv-6 (generated artifact vs declared contract, Consistency).
+- *Blast radius:* one query-behavior change → worst Cloudflare outage
+  since 2019; core traffic erroring globally 11:20–17:06 UTC; recovery
+  required manual known-good insertion.
+
+** 18 · Render — 2026-10-14 — S-pre (restore)
+
+- *Source:* Render status incident 8tsd93r1wbmz, "Builds, deploys, and
+  queued deploys are not starting in all regions" (post-mortem update
+  2026-10-22) — https://status.render.com/incidents/8tsd93r1wbmz (full
+  post-mortem text verified via Pulsetic mirror
+  https://pulsetic.com/status/render/incidents/148521 )
+- *Causal chain:* Render began a planned production upgrade of its internal
+  job scheduler after a successful test-environment practice run; the
+  upgrade included a database schema migration that locked a large table,
+  drove the database to 100% CPU, and left the platform unable to read or
+  write job state — builds and deploys across all regions stopped or
+  stalled. The declared fast-rollback path was already broken: the
+  pre-upgrade step to create a database clone for rollback failed on an
+  error from the underlying cloud provider, so no fast rollback existed.
+  Engineers reverted the upgrade and stopped the migration client at 12:34
+  PDT, but the migration kept running server-side and had to be found and
+  terminated at 13:49 — ~75 minutes the revert did not touch — while an
+  attempted capacity increase also failed; total impact ran 12:12–15:08
+  PDT. Planned fixes: blue-green deploys and cross-zone HA for the
+  database.
+- *Verdict: S-pre.* The undo path was declared (clone-for-rollback) and its
+  evidence failed before the migration ran — an admission check refuses the
+  upgrade until the rollback anchor exists (restore verified, not
+  declared); the migration outliving the revert is the same missing
+  undo-lifecycle check observed live.
+- *Machine class:* restore
+- *Admission-refusable?:* yes — inv-7 (Verification: declared undo path,
+  failed precondition evidence → default-safety refusal) + records (the
+  migration's attempt record outlives the deploy record; nothing bound
+  them).
+- *Blast radius:* one schema migration → platform-wide build/deploy freeze
+  (~2h20m across two windows); live user services unaffected, but the
+  deploy seam of the entire platform was down.
+
+* Batch tally (n=18)
+
+| Verdict | identity | gates | races | bootstrap | restore | records | / S-pre | exposure | compatibility | credentials | / P | distributed | physical | adversarial | governance | / N |
+|---+----------+-------+-------+-----------+---------+---------+---------+----------+---------------+-------------+-----+-------------+----------+-------------+------------+-----|
+| S-pre | 2 | 4 | 1 | 0 | 2 | 1 | *10* | | | | | | | | | |
+| P | | | | | | | | 2 | 0 | 1 | *3* | | | | | |
+| N | | | | | | | | | | | | 3 | 1 | 0 | 1 | *5* |
+| total | 2 | 4 | 1 | 0 | 2 | 1 | 10 | 2 | 0 | 1 | 3 | 3 | 1 | 0 | 1 | 5 |
+
+*n=18, not falsification-grade; corpus completion continues to 50.*
+
+Provisional read against the frozen thresholds (protocol §Frozen
+thresholds — evaluation happens at n=50, this is a signal only):
+
+- (a) cluster purity: 10/10 S-pre cases in the six S-pre classes = 100%
+  (≥67% required) — holds.
+- (b) refusal coverage: 10/18 cases concretely admission-refusable = 56%
+  (≥30% required) — holds.
+- Secondary class-mapping: 3/3 P in exposure/credentials; 5/5 N in
+  distributed/physical/governance — both ≥50% — hold (adversarial: 0 so
+  far).
+
+* Honesty notes
+
+- *Not found, excluded:* "Trello 2014" — no primary post-mortem with a
+  causal analysis surfaced (only Atlassian-era Trello status postmortems,
+  2024–2025); excluded rather than approximated. "Cloudflare BYOIP/AT&T
+  2019" — no public post-mortem under that description exists that I could
+  find; the Cloudflare-authored 2019 routing-incident analysis is the June
+  24 IID/Verizon route leak, coded here as entry 07. If the census's label
+  points at a different event, it has no public primary source.
+- *Render sourcing:* the post-mortem lives as a status-page postmortem
+  update (2026-10-22 17:58 UTC) on the official incident page; the full
+  text was verified verbatim through the Pulsetic mirror. The census's
+  12:34/13:49 times match the official timeline (revert 12:34, migration
+  terminated 13:49 PDT).
+- *Batch composition bias:* 8 of 18 are the pre-declared anchors (famous,
+  therefore atypical); the rest are well-documented fill. The S-pre share
+  (56%) on a canon-skewed batch cannot be read as an industry base rate;
+  random sampling must dominate batches 2–4.
+- *Shape-level recurrence (P side):* entries 08, 11, 16 share one failure
+  *shape* (latent behavior on valid input, global propagation, canary
+  window too short) with distinct root causes (removed CPU guard vs
+  specific-trigger software bug vs cross-build metadata skew). Kept
+  separate per the root-cause rule; the recurrence itself is a finding
+  about the P class's reach.
+- *Borderline codings, named:* entry 01 (Knight) rests on fleet-state
+  identity extraction — with no fleet-state declaration at all, the same
+  case falls to P via post-mutation kill switches (Knight's fumbled halt
+  cost most of the 45 minutes). Entry 08 (Cloudflare 2019) rests on the
+  silently-removed guard (inv-11); had the guard never existed, the same
+  incident codes P. Both residuals are stated in the entries.
+- *Interpretation scope:* "admission-refusable" means "campanas-as-specified
+  (v0.1 invariant vocabulary: inv-5/6/7/11/13/14/16 shapes) could refuse",
+  not "industry would adopt the refusal"; the census's prompt-echo caveat
+  applies here too, which is why the thresholds are cluster purity and
+  coverage, not prevalence percentages.
+- *Independence:* verdicts were written per-entry from the chains above
+  before §Batch tally was composed; census per-case verdicts were not
+  consulted during coding; census-cited facts used here (Render timeline,
+  invariant numbering) were re-verified from the primary sources listed.
