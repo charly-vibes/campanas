@@ -25,17 +25,38 @@
 //!
 //! # Invariant dispatch (the eight predicate classes)
 //!
-//! - `:predicate :non-empty-set` with `:field` → inv-13 (NonEmptiness):
-//!   the named declaration field must resolve to a non-empty collection.
-//! - `:predicate :consistency` with `:declared` + `:extracted` → inv-5
-//!   (digest/config, str-valued comparisons) and inv-6 (declaration ==
-//!   extraction, set-valued comparisons): exact `Value` equality between
-//!   the declared field's `:value` and the bundle surface's extracted
-//!   `:value`. The declaration itself cannot distinguish inv-5 from inv-6,
-//!   so the invariant label is picked from the declared value's shape:
-//!   Str-valued comparisons report inv-5, collection-valued (Set/Vector)
-//!   report inv-6, everything else defaults to inv-5. When P2 adds richer
-//!   precondition context this pin moves onto the declaration explicitly.
+//! - `:non-empty-set` + `:field` → inv-13 (NonEmptiness): the named
+//!   declaration field must resolve to a non-empty collection.
+//! - `:consistency` + `:declared` + `:extracted` (+ optional `:relation`)
+//!   → inv-5 (str-valued) / inv-6 (collection-valued). Relations (C3):
+//!   `:equal` (default, exact equality), `:mutually-exclusive`,
+//!   `:superset-of` (extracted covers declared), `:unique` (no duplicate
+//!   extracted entries). The declaration itself cannot distinguish inv-5
+//!   from inv-6, so the invariant label is picked from the declared value's
+//!   shape: Str-valued comparisons report inv-5, collection-valued
+//!   (Set/Vector/Map — a config-digests map vs the installed set is
+//!   extraction coverage, P2/E1) report inv-6, everything else defaults
+//!   to inv-5.
+//! - `:feasibility` + `:wait` (+ `:bounds`, schema-enforced → inv-4 is
+//!   mechanical) → the bounded read must be evidenced: the `:wait`-named
+//!   bundle surface must be known.
+//! - `:freshness` + `:extracted` + `:stale-after` → inv-14: staleness is
+//!   DERIVED from data — `:reference-time − :observed-at > :stale-after`
+//!   refuses; a freshness-checked field whose extraction lacks
+//!   `observed-at` refuses (Presence, fail-closed).
+//! - `:enforcement` + `:propagation` + `:extracted` → inv-11: the declared
+//!   propagation chain must be what the bundle shows actually enforcing
+//!   (a print is not a gate).
+//! - `:verification` + `:field` + `:not` → inv-7 (locked) / inv-12
+//!   (unlockable): the field's evidence state must not be `:not`;
+//!   `:unknown` with a complete default-safety record proceeds on the
+//!   declared default (default-safety contract), without one it refuses.
+//! - `:authorization` + `:principal` + `:session-kind` → inv-10: both must
+//!   resolve to non-empty identifier values.
+//! - `:presence` + `:field` → resolves the field; on `:M-record` it is
+//!   inv-8: the attempt id must not already sit in the `:record-registry`
+//!   bundle surface (one record per ATTEMPT; slot arbitration across
+//!   concurrent attempts stays host/harness responsibility).
 //!
 //! # Barrier evaluation (§Barrier evaluation)
 //!
@@ -79,14 +100,36 @@ use crate::time::{parse_duration, parse_timestamp};
 use crate::value::{Sym, Value};
 use crate::verdict::{record_event, EvidenceState, RefusalVerdict, Verdict};
 
-/// Walk every barrier precondition of a validated declaration and evaluate
-/// the P1 comparison classes. `Ok(())` means every evaluated precondition
-/// held (and every skipped one is explicitly out of P1 scope).
+/// Full check: structural barrier rules, then every precondition in
+/// declared order. `Proceed` carries the attempt's record event (inv-8
+/// records green attempts too); `Refuse` names the first unmet machine.
+pub fn evaluate(declaration: &Value, table: &MachineTable, bundle: &Value) -> Verdict {
+    let record = record_event(declaration);
+    match check_all(declaration, table, bundle, &record) {
+        Ok(()) => Verdict::Proceed { record_event: record },
+        Err(r) => Verdict::Refuse(*r),
+    }
+}
+
+/// P1-compatible view over [`evaluate`]: `Ok(())` means every precondition
+/// held; `Err` carries the refusal's predicate class and human line.
 pub fn check_comparisons(
     declaration: &Value,
     table: &MachineTable,
     bundle: &Value,
 ) -> Result<(), Refusal> {
+    match evaluate(declaration, table, bundle) {
+        Verdict::Proceed { .. } => Ok(()),
+        Verdict::Refuse(r) => Err(Refusal { predicate: r.predicate_class, detail: r.detail }),
+    }
+}
+
+fn check_all(
+    declaration: &Value,
+    _table: &MachineTable,
+    bundle: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
     let barriers = declaration
         .get("barriers")
         .and_then(|b| b.as_map())
@@ -115,12 +158,69 @@ pub fn check_comparisons(
         check_join_shapes(barrier_kind.as_str(), &barrier_name, pre, record)?;
 
         for (i, p) in pre.iter().enumerate() {
-            let machine = p.get("machine").map(sym_name).unwrap_or_else(|| "?".into());
-            let predicate = p.get("predicate").map(sym_name).unwrap_or_else(|| "?".into());
-            match predicate.as_str() {
-                "non-empty-set" => check_non_empty_set(declaration, &barrier_name, i, &machine, p)?,
-                "consistency" => {
-                    check_consistency(declaration, extracted, &barrier_name, i, &machine, p)?
+            eval_precondition(declaration, bundle, barrier_kind.as_str(), kind.as_str(), &barrier_name, i, p, record)?;
+        }
+    }
+    Ok(())
+}
+
+/// C1 provisional kind→barrier mapping; the transition home machines name
+/// the structural refusals (inv-1: nothing gates the transition).
+fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, Value>, record: &Value) -> Result<(), Box<RefusalVerdict>> {
+    let has = |name: &str| barriers.keys().any(|k| sym_name(k) == name);
+    let m_flip = Sym::parse("M-flip");
+    let m_restore = Sym::parse("M-restore");
+    match kind {
+        "deploy" | "bootstrap" => {
+            if !has("flip") {
+                return Err(refuse(
+                    Some(m_flip),
+                    "inv-1",
+                    PredicateClass::Presence,
+                    EvidenceState::Declared,
+                    format!("inv-1 (machine M-flip): {} requires a :flip barrier — nothing gates the transition before mutation (refusal before mutation)", kind),
+                    record,
+                ));
+            }
+        }
+        "rollback" => {
+            if !has("restore") {
+                return Err(refuse(
+                    Some(m_restore),
+                    "inv-1",
+                    PredicateClass::Presence,
+                    EvidenceState::Declared,
+                    ":rollback requires a :restore barrier — the undo path must be gated, not assumed".into(),
+                    record,
+                ));
+            }
+            if !has("verify") {
+                return Err(refuse(
+                    Some(m_restore),
+                    "inv-1",
+                    PredicateClass::Presence,
+                    EvidenceState::Declared,
+                    ":rollback requires a :verify barrier — a restore nobody re-checks is a wish".into(),
+                    record,
+                ));
+            }
+            // inv-7: the restore barrier must carry drill-evidence verification.
+            let restore_barriers = barriers.iter().find(|(k, _)| sym_name(k) == "restore");
+            if let Some((_, barrier)) = restore_barriers {
+                let pre = barrier.get("preconditions").and_then(|p| p.as_vector()).unwrap_or(&[]);
+                let verified = pre.iter().any(|p| {
+                    p.get("predicate").map(sym_name).as_deref() == Some("verification")
+                });
+                if !verified {
+                    let machine = pre.first().and_then(|p| p.get("machine")).and_then(|m| m.as_sym()).cloned();
+                    return Err(refuse(
+                        machine,
+                        "inv-7",
+                        PredicateClass::Verification,
+                        EvidenceState::Declared,
+                        "inv-7: the :restore barrier must carry a :verification precondition — restore is verified, not declared (drill evidence required)".to_string(),
+                        record,
+                    ));
                 }
             }
         }
@@ -151,28 +251,255 @@ pub fn check_comparisons(
     Ok(())
 }
 
-/// inv-13 (NonEmptiness): `:field` must resolve to a non-empty collection.
-fn check_non_empty_set(
+/// Locked joins need the lock-held `:state` assertion (inv-2); unlockable
+/// joins need post-join re-verification AND the pre-declared rollback path
+/// (inv-12).
+fn check_join_shapes(barrier_kind: &str, barrier_name: &str, pre: &[Value], record: &Value) -> Result<(), Box<RefusalVerdict>> {
+    let first_machine = || {
+        pre.first()
+            .and_then(|p| p.get("machine"))
+            .and_then(|m| m.as_sym())
+            .cloned()
+    };
+    match barrier_kind {
+        "locked" => {
+            if !pre.iter().any(|p| p.get("state").is_some()) {
+                return Err(refuse(
+                    first_machine(),
+                    "inv-2",
+                    PredicateClass::Presence,
+                    EvidenceState::Declared,
+                    format!(
+                        "inv-2 (machine {:?}): barrier {} is locked but asserts no lock-held :state — a lock nobody checks is not a lock",
+                        first_machine().map(|s| s.name),
+                        barrier_name
+                    ),
+                    record,
+                ));
+            }
+        }
+        "unlockable" => {
+            let has_verification = pre
+                .iter()
+                .any(|p| p.get("predicate").map(sym_name).as_deref() == Some("verification"));
+            let has_rollback_path = pre.iter().any(|p| {
+                p.get("predicate").map(sym_name).as_deref() == Some("presence") && p.get("field").is_some()
+            });
+            if !has_verification || !has_rollback_path {
+                return Err(refuse(
+                    first_machine(),
+                    "inv-12",
+                    PredicateClass::Verification,
+                    EvidenceState::Declared,
+                    format!(
+                        "inv-12 (machine {:?}): unlockable barrier {} requires post-join re-verification (a :verification precondition) and a pre-declared rollback path (a :presence precondition with :field)",
+                        first_machine().map(|s| s.name),
+                        barrier_name
+                    ),
+                    record,
+                ));
+            }
+        }
+        _ => {} // schema closed-vocabulary check already refused unknown kinds
+    }
+    Ok(())
+}
+
+/// One precondition: the `:state` clause first (it decides which machine a
+/// refusal names), then the predicate. `:bootstrap` post-live gating is
+/// checked before the state clause so inv-9 attributes to the kind rule,
+/// not to a state observation.
+#[allow(clippy::too_many_arguments)] // internal dispatch; every arg is load-bearing
+fn eval_precondition(
     declaration: &Value,
     bundle: &Value,
     barrier_kind: &str,
     op_kind: &str,
     barrier: &str,
     i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine = p
+        .get("machine")
+        .and_then(|m| m.as_sym())
+        .cloned();
+    let machine_name = machine.as_ref().map(|s| s.name.clone()).unwrap_or_else(|| "?".into());
+
+    // inv-9: a bootstrap must not gate M-flip on a post-live state.
+    if op_kind == "bootstrap" && machine_name == "M-flip" {
+        if let Some(state) = p.get("state").and_then(|s| s.as_sym()) {
+            if state.name == "flipped" || state.name == "noop" {
+                return Err(refuse(
+                    machine.clone(),
+                    "inv-9",
+                    PredicateClass::Presence,
+                    EvidenceState::Declared,
+                    format!(
+                        "inv-9 (machine M-flip): barrier {} precondition {} — bootstrap gates M-flip on post-live state :{}; there is no previous live release (first deploy is first-class)",
+                        barrier, i, state.name
+                    ),
+                    record,
+                ));
+            }
+        }
+    }
+
+    // The :state clause (lock-held / co-participant readiness).
+    check_state_clause(bundle, barrier_kind, &machine, &machine_name, barrier, i, p, record)?;
+
+    // The predicate.
+    let predicate = p.get("predicate").map(sym_name).unwrap_or_else(|| "?".into());
+    match predicate.as_str() {
+        "non-empty-set" => eval_non_empty_set(declaration, &machine_name, barrier, i, p, record),
+        "consistency" => eval_consistency(declaration, bundle, &machine_name, barrier, i, p, record),
+        "feasibility" => eval_feasibility(bundle, &machine_name, barrier, i, p, record),
+        "freshness" => eval_freshness(bundle, &machine_name, barrier, i, p, record),
+        "enforcement" => eval_enforcement(declaration, bundle, &machine_name, barrier, i, p, record),
+        "verification" => eval_verification(declaration, barrier_kind, &machine_name, barrier, i, p, record),
+        "authorization" => eval_authorization(declaration, &machine_name, barrier, i, p, record),
+        "presence" => eval_presence(declaration, bundle, &machine, &machine_name, barrier, i, p, record),
+        other => Err(refuse(
+            machine,
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!("barrier {} precondition {}: unknown predicate :{} (closed vocabulary)", barrier, i, other),
+            record,
+        )),
+    }
+}
+
+/// The lock-held / co-participant state gate. The bundle must observe the
+/// machine in the asserted state; attribution is inv-2 under a locked
+/// barrier, inv-1 under an unlockable one. `:unknown`/missing observation
+/// evidence is Presence (cannot evaluate), a differing observed state is a
+/// contradiction.
+#[allow(clippy::too_many_arguments)] // internal dispatch; every arg is load-bearing
+fn check_state_clause(
+    bundle: &Value,
+    barrier_kind: &str,
+    machine: &Option<Sym>,
+    machine_name: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let Some(state_v) = p.get("state") else { return Ok(()) };
+    let required = sym_name(state_v);
+    let (inv, miss_class, hit_class) = if barrier_kind == "locked" {
+        ("inv-2", PredicateClass::Presence, PredicateClass::Consistency)
+    } else {
+        ("inv-1", PredicateClass::Presence, PredicateClass::Enforcement)
+    };
+    let entry = bundle.get("machines").and_then(|m| lookup(m, machine_name));
+    let Some(entry) = entry else {
+        return Err(refuse(
+            machine.clone(),
+            inv,
+            miss_class,
+            EvidenceState::Unknown,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — no observed state for the machine in the bundle; the required state :{} cannot be confirmed (fail-closed)",
+                inv, machine_name, barrier, i, required
+            ),
+            record,
+        ));
+    };
+    let evidence = entry.get("evidence-state").map(sym_name);
+    match evidence.as_deref() {
+        None => {
+            return Err(refuse(
+                machine.clone(),
+                inv,
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: machine-state entry for {} is malformed — missing :evidence-state (bundle shape)",
+                    barrier, i, machine_name
+                ),
+                record,
+            ))
+        }
+        Some("known") => {}
+        Some(other) => {
+            return Err(refuse(
+                machine.clone(),
+                inv,
+                miss_class,
+                if other == "unknown" { EvidenceState::Unknown } else { EvidenceState::Stale },
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — machine state evidence is :{}, cannot confirm state :{} (fail-closed)",
+                    inv, machine_name, barrier, i, other, required
+                ),
+                record,
+            ));
+        }
+    }
+    let observed = entry
+        .get("state")
+        .map(sym_name)
+        .ok_or_else(|| {
+            refuse(
+                machine.clone(),
+                inv,
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: machine-state entry for {} is malformed — missing :state (bundle shape)",
+                    barrier, i, machine_name
+                ),
+                record,
+            )
+        })?;
+    if observed != required {
+        return Err(refuse(
+            machine.clone(),
+            inv,
+            hit_class,
+            EvidenceState::Contradicted,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — observed state :{} != required :{}{}",
+                inv,
+                machine_name,
+                barrier,
+                i,
+                observed,
+                required,
+                if barrier_kind == "locked" { " (the lock-held assertion)" } else { "" }
+            ),
+            record,
+        ));
+    }
+    Ok(())
+}
+
+/// inv-13 (NonEmptiness): `:field` must resolve to a non-empty collection.
+fn eval_non_empty_set(
+    declaration: &Value,
     machine: &str,
     barrier: &str,
     i: usize,
     p: &Value,
-) -> Result<(), Refusal> {
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
     let field = p
         .get("field")
         .map(sym_name)
-        .ok_or_else(|| presence(format!("barrier {} precondition {}: :non-empty-set missing :field", barrier, i)))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :non-empty-set missing :field", barrier, i), record))?;
     let value = resolve_declared(declaration, &field).ok_or_else(|| {
-        presence(format!(
-            "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
-            barrier, i, field
-        ))
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
+                barrier, i, field
+            ),
+            record,
+        )
     })?;
     let empty = match value {
         Value::Set(s) => s.is_empty(),
@@ -181,9 +508,11 @@ fn check_non_empty_set(
         _ => true,
     };
     if empty {
-        Err(Refusal {
-            predicate: PredicateClass::NonEmptiness,
-            detail: format!(
+        Err(refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::NonEmptiness,
+            EvidenceState::Declared,
+            format!(
                 "inv-13 (machine {}): barrier {} precondition {} field {:?} is empty ({}) — non-empty-set violated",
                 machine, barrier, i, field, short(value)
             ),
@@ -204,26 +533,34 @@ fn eval_consistency(
     barrier: &str,
     i: usize,
     p: &Value,
-) -> Result<(), Refusal> {
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    let extracted = bundle.get("extracted").unwrap_or(&Value::Nil);
     let declared_key = p
         .get("declared")
         .map(sym_name)
-        .ok_or_else(|| presence(format!("barrier {} precondition {}: :consistency missing :declared", barrier, i)))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :declared", barrier, i), record))?;
     let surface = p
         .get("extracted")
         .map(sym_name)
-        .ok_or_else(|| presence(format!("barrier {} precondition {}: :consistency missing :extracted", barrier, i)))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :extracted", barrier, i), record))?;
     let declared = resolve_declared(declaration, &declared_key).ok_or_else(|| {
-        presence(format!(
-            "barrier {} precondition {}: :declared {:?} does not resolve to a declared field",
-            barrier, i, declared_key
-        ))
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :declared {:?} does not resolve to a declared field",
+                barrier, i, declared_key
+            ),
+            record,
+        )
     })?;
 
     let entry = lookup(extracted, &surface).ok_or_else(|| {
         // Fail-closed: a missing surface is unknown evidence, not a pass.
-        consistency(
-            machine,
+        refuse(machine_sym.clone(),
             invariant(declared),
             PredicateClass::Consistency,
             EvidenceState::Unknown,
@@ -235,17 +572,34 @@ fn eval_consistency(
         )
     })?;
     let state = entry.get("evidence-state").ok_or_else(|| {
-        presence(format!(
-            "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
-            barrier, i, surface
-        ))
-    });
-    let state = sym_name(state?);
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                barrier, i, surface
+            ),
+            record,
+        )
+    })?;
+    let state = sym_name(state);
     match state.as_str() {
         "known" => {}
+        "unknown" => {
+            return Err(refuse(machine_sym.clone(),
+                invariant(declared),
+                PredicateClass::Consistency,
+                EvidenceState::Unknown,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — extraction surface {:?} evidence-state :unknown — cannot compare non-known evidence (fail-closed)",
+                    invariant(declared), machine, barrier, i, surface
+                ),
+                record,
+            ))
+        }
         other => {
-            return Err(consistency(
-                machine,
+            return Err(refuse(machine_sym.clone(),
                 invariant(declared),
                 PredicateClass::Consistency,
                 EvidenceState::Stale,
@@ -258,27 +612,761 @@ fn eval_consistency(
         }
     }
     let extracted_value = entry.get("value").ok_or_else(|| {
-        presence(format!(
-            "barrier {} precondition {}: bundle surface {:?} malformed — missing :value (bundle shape)",
-            barrier, i, surface
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: bundle surface {:?} malformed — missing :value (bundle shape)",
+                barrier, i, surface
+            ),
+            record,
+        )
+    })?;
+
+    let relation = p.get("relation").map(sym_name).unwrap_or_else(|| "equal".into());
+    match relation.as_str() {
+        "equal" => {
+            if declared == extracted_value {
+                Ok(())
+            } else {
+                Err(refuse(machine_sym.clone(),
+                    invariant(declared),
+                    PredicateClass::Consistency,
+                    EvidenceState::Contradicted,
+                    format!(
+                        "{} (machine {}): barrier {} precondition {} — declared {} != extracted {}",
+                        invariant(declared), machine, barrier, i, short(declared), short(extracted_value)
+                    ),
+                    record,
+                ))
+            }
+        }
+        "mutually-exclusive" => match (collection_items(declared), collection_items(extracted_value)) {
+            (Some(a), Some(b)) => {
+                let overlap: Vec<String> = a
+                    .iter()
+                    .filter(|x| b.contains(x))
+                    .map(|x| short(x))
+                    .collect();
+                if overlap.is_empty() {
+                    Ok(())
+                } else {
+                    Err(refuse(machine_sym.clone(),
+                        invariant(declared),
+                        PredicateClass::Consistency,
+                        EvidenceState::Contradicted,
+                        format!(
+                            "{} (machine {}): barrier {} precondition {} — :mutually-exclusive violated, shared entries {}",
+                            invariant(declared), machine, barrier, i, overlap.join(", ")
+                        ),
+                        record,
+                    ))
+                }
+            }
+            _ => {
+                if declared == extracted_value {
+                    Err(refuse(machine_sym.clone(),
+                        invariant(declared),
+                        PredicateClass::Consistency,
+                        EvidenceState::Contradicted,
+                        format!(
+                            "{} (machine {}): barrier {} precondition {} — :mutually-exclusive violated: both sides are {}",
+                            invariant(declared), machine, barrier, i, short(declared)
+                        ),
+                        record,
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+        "superset-of" => {
+            match (collection_items(declared), collection_items(extracted_value)) {
+                (Some(a), Some(b)) => {
+                    let missing: Vec<String> =
+                        a.iter().filter(|x| !b.contains(x)).map(|x| short(x)).collect();
+                    if missing.is_empty() {
+                        Ok(())
+                    } else {
+                        Err(refuse(machine_sym.clone(),
+                            invariant(declared),
+                            PredicateClass::Consistency,
+                            EvidenceState::Contradicted,
+                            format!(
+                                "{} (machine {}): barrier {} precondition {} — :superset-of violated, extracted is missing {}",
+                                invariant(declared), machine, barrier, i, missing.join(", ")
+                            ),
+                            record,
+                        ))
+                    }
+                }
+                _ => Err(refuse(machine_sym.clone(),
+                    invariant(declared),
+                    PredicateClass::Consistency,
+                    EvidenceState::Contradicted,
+                    format!(
+                        "{} (machine {}): barrier {} precondition {} — :superset-of compares collections, got declared {} vs extracted {}",
+                        invariant(declared), machine, barrier, i, short(declared), short(extracted_value)
+                    ),
+                    record,
+                )),
+            }
+        }
+        "unique" => match collection_items(extracted_value) {
+            Some(items) => {
+                let mut seen: Vec<String> = Vec::new();
+                let mut dup: Option<String> = None;
+                for item in items {
+                    let key = short(item);
+                    if seen.contains(&key) {
+                        dup = Some(key);
+                        break;
+                    }
+                    seen.push(key);
+                }
+                match dup {
+                    Some(d) => Err(refuse(machine_sym.clone(),
+                        invariant(declared),
+                        PredicateClass::Consistency,
+                        EvidenceState::Contradicted,
+                        format!(
+                            "{} (machine {}): barrier {} precondition {} — :unique violated, duplicate extracted entry {}",
+                            invariant(declared), machine, barrier, i, d
+                        ),
+                        record,
+                    )),
+                    None => Ok(()),
+                }
+            }
+            None => Err(refuse(machine_sym.clone(),
+                invariant(declared),
+                PredicateClass::Consistency,
+                EvidenceState::Unknown,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — :unique compares collections, got extracted {}",
+                    invariant(declared), machine, barrier, i, short(extracted_value)
+                ),
+                record,
+            )),
+        },
+        other => Err(refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: unknown :relation :{} (closed: equal, mutually-exclusive, superset-of, unique)",
+                barrier, i, other
+            ),
+            record,
+        )),
+    }
+}
+
+/// Feasibility: the bounded read (`:wait`, bounds schema-enforced → inv-4
+/// mechanical) must be evidenced in the bundle.
+fn eval_feasibility(
+    bundle: &Value,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    let wait = p
+        .get("wait")
+        .map(sym_name)
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :feasibility missing :wait (a feasibility check names the bounded read it requires evidence of)", barrier, i), record))?;
+    let entry = bundle.get("extracted").and_then(|e| lookup(e, &wait));
+    let Some(entry) = entry else {
+        return Err(refuse(machine_sym.clone(),
+            "inv-4",
+            PredicateClass::Feasibility,
+            EvidenceState::Unknown,
+            format!(
+                "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} has no known evidence in the bundle (fail-closed)",
+                machine, barrier, i, wait
+            ),
+            record,
+        ));
+    };
+    match entry.get("evidence-state").map(sym_name).as_deref() {
+        Some("known") => Ok(()),
+        Some("unknown") => Err(refuse(machine_sym.clone(),
+            "inv-4",
+            PredicateClass::Feasibility,
+            EvidenceState::Unknown,
+            format!(
+                "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} evidence is :unknown (fail-closed)",
+                machine, barrier, i, wait
+            ),
+            record,
+        )),
+        Some(other) => Err(refuse(machine_sym.clone(),
+            "inv-4",
+            PredicateClass::Feasibility,
+            EvidenceState::Stale,
+            format!(
+                "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} evidence is :{} (fail-closed)",
+                machine, barrier, i, wait, other
+            ),
+            record,
+        )),
+        None => Err(refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                barrier, i, wait
+            ),
+            record,
+        )),
+    }
+}
+
+/// inv-14: staleness is derived — `:reference-time − :observed-at` vs the
+/// declared `:stale-after` window. Missing timestamps refuse (Presence —
+/// fail-closed, time-as-data).
+fn eval_freshness(
+    bundle: &Value,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    let surface = p
+        .get("extracted")
+        .map(sym_name)
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :freshness missing :extracted (the surface whose observed-at is checked)", barrier, i), record))?;
+    let window_s = p
+        .get("stale-after")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :freshness missing :stale-after (the declared freshness window)", barrier, i), record))?;
+    let window = parse_duration(window_s).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :stale-after {:?} is not an ISO-8601 duration",
+                barrier, i, window_s
+            ),
+            record,
+        )
+    })?;
+    let entry = bundle
+        .get("extracted")
+        .and_then(|e| lookup(e, &surface))
+        .ok_or_else(|| {
+            refuse(machine_sym.clone(),
+                "inv-14",
+                PredicateClass::Freshness,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-14 (machine {}): barrier {} precondition {} — freshness surface {:?} absent from bundle (fail-closed)",
+                    machine, barrier, i, surface
+                ),
+                record,
+            )
+        })?;
+    match entry.get("evidence-state").map(sym_name).as_deref() {
+        Some("known") => {}
+        Some(other) => {
+            return Err(refuse(machine_sym.clone(),
+                "inv-14",
+                PredicateClass::Freshness,
+                if other == "stale" { EvidenceState::Stale } else { EvidenceState::Unknown },
+                format!(
+                    "inv-14 (machine {}): barrier {} precondition {} — freshness surface {:?} evidence is :{} (fail-closed)",
+                    machine, barrier, i, surface, other
+                ),
+                record,
+            ))
+        }
+        None => {
+            return Err(refuse(machine_sym.clone(),
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                    barrier, i, surface
+                ),
+                record,
+            ))
+        }
+    }
+    let observed_s = entry
+        .get("observed-at")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| {
+            refuse(machine_sym.clone(),
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: freshness surface {:?} lacks :observed-at — a freshness-checked field without a timestamp refuses (fail-closed, time-as-data)",
+                    barrier, i, surface
+                ),
+                record,
+            )
+        })?;
+    let observed = parse_timestamp(observed_s).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :observed-at {:?} is not an RFC3339 timestamp",
+                barrier, i, observed_s
+            ),
+            record,
+        )
+    })?;
+    let ref_s = bundle
+        .get("reference-time")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| {
+            refuse(machine_sym.clone(),
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: bundle lacks :reference-time — freshness is computed from data and there is no reference moment (fail-closed)",
+                    barrier, i
+                ),
+                record,
+            )
+        })?;
+    let reference = parse_timestamp(ref_s).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :reference-time {:?} is not an RFC3339 timestamp",
+                barrier, i, ref_s
+            ),
+            record,
+        )
+    })?;
+    let age = reference - observed;
+    if age > window {
+        Err(refuse(machine_sym.clone(),
+            "inv-14",
+            PredicateClass::Freshness,
+            EvidenceState::Stale,
+            format!(
+                "inv-14 (machine {}): barrier {} precondition {} — evidence observed {} is {}s old at reference {}: the declared window {:?} ({}s) is exceeded; the evidence is stale",
+                machine, barrier, i, observed_s, age, ref_s, window_s, window
+            ),
+            record,
         ))
+    } else {
+        Ok(())
+    }
+}
+
+/// inv-11: the declared propagation chain must be what the bundle shows
+/// actually enforcing — a print is not a gate.
+fn eval_enforcement(
+    declaration: &Value,
+    bundle: &Value,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    let prop_ref = p
+        .get("propagation")
+        .map(sym_name)
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :propagation (the declared chain carrying the gate's verdict to the transition guard)", barrier, i), record))?;
+    let surface = p
+        .get("extracted")
+        .map(sym_name)
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :extracted — a propagation without a diff target is a promise, not a gate (inv-11)", barrier, i), record))?;
+    let declared = resolve_declared(declaration, &prop_ref).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "inv-11",
+            PredicateClass::Enforcement,
+            EvidenceState::Unknown,
+            format!(
+                "inv-11 (machine {}): barrier {} precondition {} — :propagation {:?} does not resolve to a declared field",
+                machine, barrier, i, prop_ref
+            ),
+            record,
+        )
+    })?;
+    let entry = bundle.get("extracted").and_then(|e| lookup(e, &surface)).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "inv-11",
+            PredicateClass::Enforcement,
+            EvidenceState::Unknown,
+            format!(
+                "inv-11 (machine {}): barrier {} precondition {} — enforcement surface {:?} absent from bundle; cannot confirm the declared chain enforces (fail-closed)",
+                machine, barrier, i, surface
+            ),
+            record,
+        )
+    })?;
+    match entry.get("evidence-state").map(sym_name).as_deref() {
+        Some("known") => {}
+        Some(other) => {
+            return Err(refuse(machine_sym.clone(),
+                "inv-11",
+                PredicateClass::Enforcement,
+                if other == "stale" { EvidenceState::Stale } else { EvidenceState::Unknown },
+                format!(
+                    "inv-11 (machine {}): barrier {} precondition {} — enforcement surface {:?} evidence is :{} (fail-closed)",
+                    machine, barrier, i, surface, other
+                ),
+                record,
+            ))
+        }
+        None => {
+            return Err(refuse(machine_sym.clone(),
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                    barrier, i, surface
+                ),
+                record,
+            ))
+        }
+    }
+    let extracted_value = entry.get("value").ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: bundle surface {:?} malformed — missing :value (bundle shape)",
+                barrier, i, surface
+            ),
+            record,
+        )
     })?;
     if declared == extracted_value {
         Ok(())
     } else {
-        Err(consistency(
-            machine,
-            invariant(declared),
-            barrier,
-            i,
-            &format!(
-                "declared {} != extracted {}",
-                short(declared),
-                short(extracted_value)
+        Err(refuse(machine_sym.clone(),
+            "inv-11",
+            PredicateClass::Enforcement,
+            EvidenceState::Contradicted,
+            format!(
+                "inv-11 (machine {}): barrier {} precondition {} — the gate ran but the declared propagation is not what enforces: declared {} != extracted {} (a print is not a gate)",
+                machine, barrier, i, short(declared), short(extracted_value)
             ),
             record,
         ))
     }
+}
+
+/// inv-7 (locked) / inv-12 (unlockable): the field's evidence state must
+/// not be the refused `:not` state; `:unknown` proceeds only on a complete
+/// default-safety record (default-safety contract).
+fn eval_verification(
+    declaration: &Value,
+    barrier_kind: &str,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    let field = p
+        .get("field")
+        .map(sym_name)
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :verification missing :field", barrier, i), record))?;
+    let not = p
+        .get("not")
+        .and_then(|v| v.as_sym())
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :verification missing :not (the evidence state that must refuse)", barrier, i), record))?;
+    let not_state = EvidenceState::from_sym(not).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :not :{} is not one of the eight evidence states",
+                barrier, i, not.name
+            ),
+            record,
+        )
+    })?;
+    let (inv, why) = if barrier_kind == "unlockable" {
+        ("inv-12", "unlockable joins re-verify the post-join state")
+    } else {
+        ("inv-7", "the undo path is verified, not declared")
+    };
+    let spec = field_spec(declaration, &field).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            inv,
+            PredicateClass::Verification,
+            EvidenceState::Unknown,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — field {:?} does not resolve to a declared field",
+                inv, machine, barrier, i, field
+            ),
+            record,
+        )
+    })?;
+    let evidence = spec.get("evidence-state").map(sym_name).unwrap_or_else(|| "unknown".into());
+    if evidence == not.name {
+        return Err(refuse(machine_sym.clone(),
+            inv,
+            PredicateClass::Verification,
+            not_state,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — field {:?} evidence is :{}, must not be :{} ({})",
+                inv, machine, barrier, i, field, evidence, not.name, why
+            ),
+            record,
+        ));
+    }
+    if evidence == "unknown" {
+        // Default-safety: a complete default-safety record (schema-validated
+        // for completeness) turns unknown evidence into the declared default;
+        // without one the unknown refuses (failure-open is the refusing class).
+        if spec.get("default").is_none() {
+            return Err(refuse(machine_sym.clone(),
+                inv,
+                PredicateClass::Verification,
+                EvidenceState::Unknown,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — field {:?} evidence is :unknown with no default-safety record; unknown evidence on a required field refuses (fail-closed)",
+                    inv, machine, barrier, i, field
+                ),
+                record,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// inv-10: `:principal` + `:session-kind` must resolve to non-empty
+/// identifier values — authorization is an identifier, never a flag.
+fn eval_authorization(
+    declaration: &Value,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    for refkey in ["principal", "session-kind"] {
+        let field = p
+            .get(refkey)
+            .map(sym_name)
+            .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :{} must be a field reference keyword (inv-10)", barrier, i, refkey), record))?;
+        let spec = field_spec(declaration, &field).ok_or_else(|| {
+            refuse(
+                machine_sym.clone(),
+                "inv-10",
+                PredicateClass::Authorization,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-10 (machine {}): barrier {} precondition {} — :{} {:?} does not resolve to a declared field",
+                    machine, barrier, i, refkey, field
+                ),
+                record,
+            )
+        })?;
+        let unknown = spec.get("evidence-state").map(sym_name).as_deref() == Some("unknown");
+        if unknown && spec.get("default").is_none() {
+            return Err(refuse(
+                machine_sym.clone(),
+                "inv-10",
+                PredicateClass::Authorization,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-10 (machine {}): barrier {} precondition {} — :{} evidence is :unknown with no default-safety record (fail-closed)",
+                    machine, barrier, i, refkey
+                ),
+                record,
+            ));
+        }
+        let value = match spec.get("value").or_else(|| spec.get("default").and_then(|d| d.get("value"))) {
+            Some(v) => v,
+            None => {
+                return Err(refuse(
+                    machine_sym.clone(),
+                    "inv-10",
+                    PredicateClass::Authorization,
+                    EvidenceState::Unknown,
+                    format!(
+                        "inv-10 (machine {}): barrier {} precondition {} — :{} field carries no identifier value",
+                        machine, barrier, i, refkey
+                    ),
+                    record,
+                ))
+            }
+        };
+        let identifier = match value {
+            Value::Str(s) => !s.is_empty(),
+            Value::Keyword(_) | Value::Symbol(_) => true,
+            _ => false,
+        };
+        if !identifier {
+            return Err(refuse(
+                machine_sym.clone(),
+                "inv-10",
+                PredicateClass::Authorization,
+                EvidenceState::Declared,
+                format!(
+                    "inv-10 (machine {}): barrier {} precondition {} — :{} must be a non-empty identifier, got {} (authorization is an identifier, never a checked flag)",
+                    machine, barrier, i, refkey, short(value)
+                ),
+                record,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Presence: the field resolves (with default-safety); on `:M-record` it is
+/// inv-8 — the attempt id must not already sit in the record registry.
+#[allow(clippy::too_many_arguments)] // internal dispatch; every arg is load-bearing
+fn eval_presence(
+    declaration: &Value,
+    bundle: &Value,
+    machine: &Option<Sym>,
+    machine_name: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let field = p
+        .get("field")
+        .map(sym_name)
+        .ok_or_else(|| refuse(machine.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :presence missing :field", barrier, i), record))?;
+    let spec = field_spec(declaration, &field).ok_or_else(|| {
+        refuse(machine.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
+                barrier, i, field
+            ),
+            record,
+        )
+    })?;
+    if spec.get("evidence-state").map(sym_name).as_deref() == Some("unknown") && spec.get("default").is_none() {
+        return Err(refuse(machine.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: field {:?} evidence is :unknown with no default-safety record (fail-closed)",
+                barrier, i, field
+            ),
+            record,
+        ));
+    }
+    if machine_name != "M-record" {
+        return Ok(());
+    }
+    // inv-8: the slot must be open — the attempt id must be new.
+    let registry = bundle
+        .get("extracted")
+        .and_then(|e| lookup(e, "record-registry"))
+        .ok_or_else(|| {
+            refuse(
+                machine.clone(),
+                "inv-8",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-8 (machine M-record): barrier {} precondition {} — record registry absent from bundle; cannot confirm the attempt slot is open (fail-closed)",
+                    barrier, i
+                ),
+                record,
+            )
+        })?;
+    match registry.get("evidence-state").map(sym_name).as_deref() {
+        Some("known") => {}
+        Some(other) => {
+            return Err(refuse(
+                machine.clone(),
+                "inv-8",
+                PredicateClass::Presence,
+                if other == "stale" { EvidenceState::Stale } else { EvidenceState::Unknown },
+                format!(
+                    "inv-8 (machine M-record): barrier {} precondition {} — record registry evidence is :{} (fail-closed)",
+                    barrier, i, other
+                ),
+                record,
+            ))
+        }
+        None => {
+            return Err(refuse(machine.clone(),
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                    barrier, i, "record-registry"
+                ),
+                record,
+            ))
+        }
+    }
+    let value = spec
+        .get("value")
+        .or_else(|| spec.get("default").and_then(|d| d.get("value")))
+        .ok_or_else(|| {
+            refuse(
+                machine.clone(),
+                "inv-8",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-8 (machine M-record): barrier {} precondition {} — :field {:?} has no attempt id",
+                    barrier, i, field
+                ),
+                record,
+            )
+        })?;
+    let items = collection_items(registry.get("value").unwrap_or(&Value::Nil))
+        .ok_or_else(|| {
+            refuse(
+                machine.clone(),
+                "inv-8",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-8 (machine M-record): barrier {} precondition {} — record registry is not a collection ({})",
+                    barrier, i, short(registry.get("value").unwrap_or(&Value::Nil))
+                ),
+                record,
+            )
+        })?;
+    if items.iter().any(|x| x == &value) {
+        return Err(refuse(
+            machine.clone(),
+            "inv-8",
+            PredicateClass::Presence,
+            EvidenceState::Contradicted,
+            format!(
+                "inv-8 (machine M-record): barrier {} precondition {} — attempt id {} is already recorded: one record per ATTEMPT (inv-8)",
+                barrier, i, short(value)
+            ),
+            record,
+        ));
+    }
+    Ok(())
 }
 
 // --- lookup helpers ----------------------------------------------------------
@@ -342,12 +1430,26 @@ fn short(v: &Value) -> String {
     }
 }
 
-fn consistency(machine: &str, inv: &str, barrier: &str, i: usize, what: &str) -> Refusal {
-    Refusal {
-        predicate: PredicateClass::Consistency,
-        detail: format!(
-            "{} (machine {}): barrier {} precondition {} — {}",
-            inv, machine, barrier, i, what
-        ),
-    }
+/// Refusal verdict builder: barrier-level refusals name their machine.
+fn refuse(
+    machine: Option<Sym>,
+    invariant_id: &str,
+    predicate_class: PredicateClass,
+    evidence_state: EvidenceState,
+    detail: String,
+    record: &Value,
+) -> Box<RefusalVerdict> {
+    Box::new(RefusalVerdict {
+        first_unmet_machine: machine,
+        invariant_id: invariant_id.into(),
+        predicate_class,
+        evidence_state,
+        detail,
+        record_event: record.clone(),
+    })
+}
+
+/// Refusal with no machine (declaration-shape problems at this layer).
+fn refuse_none(predicate_class: PredicateClass, detail: &str, record: &Value) -> Box<RefusalVerdict> {
+    refuse(None, "schema", predicate_class, EvidenceState::Unknown, detail.to_string(), record)
 }
