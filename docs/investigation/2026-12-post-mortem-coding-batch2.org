@@ -1,0 +1,673 @@
+#+title: Post-mortem independent coding — batch 2 (campanas-0di)
+#+date: 2026-12-03
+#+source: independent coding of public deployment post-mortems under the frozen protocol in docs/investigation/2026-12-post-mortem-coding.org (§PROTOCOL, pre-registered 2026-12-03T21:18:21Z); falsification test delegated from docs/investigation/2026-12-industry-deployment-failure-census.md (open question 1)
+#+protocol: all verdicts below are produced strictly under the frozen rubric, thresholds, selection criteria, independence rule, and coding template of that §PROTOCOL; the protocol is not restated or amended here
+
+* Sampling frame (batch 2)
+
+Canon-skew counterweight, per the batch-1 honesty note: a majority of this
+batch's incidents were drawn from *systematic sampling frames*, not from the
+famous canon:
+
+- AWS post-event summary archive (~aws.amazon.com/message/…~, back through
+  2008) — storage/substrate era coverage.
+- Regulatory corpus — SEC administrative orders (trading systems), FCA
+  final notices (banking migration), French BEA-RI investigation reports
+  (datacenter fire). Used as primary written incident analyses per the
+  protocol's source list.
+- Post-mortem aggregation/index sites — postmortem.io, High Scalability,
+  InfoQ coverage of vendor write-ups, mongodb-user vendor post-mortems —
+  used to locate primary sources across eras and org sizes.
+- Status-page postmortem archives — OVHcloud network status, OpenAI
+  status, Heroku incident reviews, Atlassian engineering PIRs.
+- Vendor engineering blogs surfaced by the above (SolarWinds, Okta
+  Security, Discord engineering, Hex).
+
+Canon-adjacent picks (recognizable-name incidents) were kept to a
+minority: Dyn 2016, SolarWinds 2020, AWS EBS 2011, Nasdaq 2012,
+CrowdStrike 2024 (5 of 16). The rest are status-archive, regulatory, or
+index-site finds (11 of 16), including five pre-2015 incidents and six
+non-US organizations. All URLs below were observed 2026-12-03T21:20Z –
+21:50Z by web search and read directly to extract the causal chain; the
+verdicts were written from those chains before the tally was composed.
+
+* Batch 2 codings (n=16)
+
+** 01 · AWS S3 — 2008-07-20 — S-pre (records)
+
+- *Source:* Amazon S3 Team, "Amazon S3 Availability Event: July 20, 2008"
+  (original https://status.aws.amazon.com/s3-20080720.html, now offline;
+  archived copy
+  https://web.archive.org/web/20220403060108/https://status.aws.amazon.com/s3-20080720.html;
+  full text verified via postmortem.io reproduction
+  https://postmortem.io/incidents/aws--2008-07-20--s3-availability-event/)
+- *Causal chain:* At 8:40am PDT on 2008-07-20, error rates climbed across
+  all S3 datacenters. The team found that "a large number of servers were
+  spending almost all of their time gossiping": S3's gossip protocol
+  spreads server-state information, and requests cannot proceed until
+  gossip completes. The cause was determined to be message corruption —
+  "a handful of messages … had a single bit corrupted such that the
+  message was still intelligible, but the system state information was
+  incorrect"; S3 used MD5 checksums on customer objects but had no
+  equivalent protection on internal state messages, so the corrupted
+  state records went undetected and spread system-wide. Recovery required
+  shutting down all server-to-server communication, clearing system
+  state, and restarting request processing (full service restored ~4:58pm
+  PDT). Remediation (d): "adding checksums to proactively detect
+  corruption of system state messages so we can … reject them."
+- *Verdict: S-pre.* The fatal input was a state record contradicting live
+  state (corrupted system-state info accepted as true gossip); AWS's own
+  fix is exactly the admission check — verify the integrity of incoming
+  state messages and reject the corrupted ones at ingestion, so the
+  poison never propagates.
+- *Machine class:* records
+- *Admission-refusable?:* yes — inv-5/inv-6 (Consistency): digest/integrity
+  declared-vs-extracted on internal state messages at the ingestion seam;
+  failure-closed rejection of corrupted records.
+- *Blast radius:* a single-bit corruption in a handful of messages →
+  request processing failing in every S3 datacenter for ~8.5h (US and
+  EU); recovery required a full state clear and fleet-wide restart.
+
+** 02 · Gmail (Google) — 2009-02-24 — N (distributed-state)
+
+- *Source:* Acacio Cruz, Gmail Site Reliability Manager, "Update on
+  today's Gmail outage", Official Gmail Blog (2009-02-24) —
+  https://gmail.googleblog.com/2009/02/update-on-todays-gmail-outage.html
+- *Causal chain:* During a routine maintenance event in one European
+  Gmail datacenter — normally invisible because accounts are served from
+  another datacenter — unexpected side effects of newly deployed code
+  "that tries to keep data geographically close to its owner" caused
+  another European datacenter to become overloaded, and the overload
+  cascaded "from one data center to another" for about two and a half
+  hours starting 1:30am PST. Google took about an hour to get the cascade
+  under control; the bug in the data-locality code was found and fixed
+  and changes were pushed out.
+- *Verdict: N.* The maintenance was well-formed and the failure was
+  emergent interaction between data-locality behavior and topology —
+  exactly the "emergent distributed convergence" the protocol bars from
+  Q1. No staged rollout or cap decisively bounds a cross-datacenter
+  locality cascade; the prevent lives in the distributed-state design
+  itself.
+- *Machine class:* distributed-state
+- *Admission-refusable?:* no — the mutating operation (routine
+  maintenance) had no extractable mismatch; the causal behavior of the
+  data-locality code under topology change was a latent unknown-unknown,
+  not a declared-vs-live divergence.
+- *Blast radius:* one datacenter's maintenance → cross-datacenter overload
+  cascade → ~2.5h of Gmail unavailability for a large share of a global
+  user base; bounded only by manual containment after ~1h.
+
+** 03 · Foursquare (with 10gen) — 2010-10-04 — N (distributed-state)
+
+- *Source:* Eliot Horowitz (10gen CTO), "Foursquare outage post mortem",
+  mongodb-user mailing list, 2010-10-07 —
+  https://groups.google.com/g/mongodb-user/c/UoqU8ofp134
+- *Causal chain:* Foursquare's check-in data lived on a two-shard MongoDB
+  cluster sized so all data fit in RAM; over two months check-ins grew
+  unevenly and shard0 reached ~67GB against 66GB of RAM, so queries
+  began hitting disk and the site went down (11h first day). Adding a
+  third shard and migrating 5% of data did not help because small
+  (~300-byte) documents left fragmented pages, so the RAM requirement
+  did not shrink; recovery required an offline ~repairDatabase()~
+  compaction (~4h) before the system came back. 10gen's prevention
+  analysis: the failure triggers at capacity with <4KB documents and a
+  shard key whose order differs from insertion order, and the fix is
+  "notifications … to alert us 12 hours earlier" plus even distribution.
+- *Verdict: N.* No deploy-seam mutation occurred — the incident is
+  capacity growth crossing a substrate threshold, compounded by storage
+  fragmentation behavior of the database engine; staging or capping a
+  change would not decisively bound it, and the prevent is capacity
+  monitoring/distribution architecture.
+- *Machine class:* distributed-state
+- *Admission-refusable?:* no — there was no admitted change whose
+  declared state could be diffed against live state; the mismatch was
+  between physical capacity and data growth, outside the admission seam.
+- *Blast radius:* one shard over RAM threshold → Foursquare (a flagship
+  mobile app) dark/degraded for ~11h, recovery gated on a 4h offline
+  compaction; remediation required shard redesign and slave promotion.
+
+** 04 · AWS EBS (us-east-1) — 2011-04-21 — S-pre (gates)
+
+- *Source:* AWS Team, "Summary of the Amazon EC2 and Amazon RDS Service
+  Disruption in the US East Region" (2011-04-29) —
+  https://aws.amazon.com/message/65648/
+- *Causal chain:* At 12:47am PDT a network configuration change (an
+  upgrade of the primary EBS network) included a traffic shift executed
+  incorrectly: "rather than routing the traffic to the other router on
+  the primary network, the traffic was routed onto the lower capacity
+  redundant EBS network," isolating many EBS nodes from both networks at
+  once. When connectivity returned, a re-mirroring storm followed —
+  nodes searching for replica space exhausted cluster free capacity,
+  retries did not back off, a latent race-condition crash amplified the
+  storm, and thread starvation browned out the EBS control plane,
+  spreading API failures across the region. About 13% of volumes in the
+  affected Availability Zone became "stuck"; recovery took until April
+  24 and required physically installing new capacity, dedicated
+  control-plane partitioning, and snapshot restores. AWS's first stated
+  prevention is to "audit our change process and increase the automation
+  to prevent this mistake from happening."
+- *Verdict: S-pre.* The initiating mutation was a traffic shift whose
+  resolved routing contradicted its declared intent (primary-network
+  router pair) — an extraction of the emitted routing against the
+  declared change scope refuses the shift before any isolation, and
+  with no mis-executed shift the storm never starts.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-6 (declaration==extraction on the
+  routing change's resolved target) + inv-7 (verify the change's effect
+  against its declared scope before it takes fleet effect). Residual
+  named: the storm amplifiers (no backoff, race bug, control-plane
+  thread starvation) are substrate-level; refusal removes the trigger
+  but not the class of zonal-partition risk AWS also hardened against.
+- *Blast radius:* one mis-routed maintenance traffic shift → EBS
+  node isolation → re-mirroring storm → region-wide control-plane
+  brownout; multi-day recovery, RDS single-AZ databases stuck (45% peak
+  in-zone), 0.07% of volumes unrecoverable.
+
+** 05 · Nasdaq (Facebook IPO) — 2012-05-18 — N (governance)
+
+- *Source:* SEC Administrative Proceeding File No. 3-15339, Release No.
+  34-69655 (2013-05-29), In the Matter of The NASDAQ Stock Market, LLC
+  and NASDAQ Execution Services, LLC —
+  https://www.sec.gov/files/litigation/admin/2013/34-69655.pdf
+- *Causal chain:* During the Facebook IPO cross, 496,000 orders (vs
+  40,000 in the largest test cross) drove the cross calculation to 20ms,
+  and the system's validation check — which re-runs the calculation
+  whenever an order is cancelled mid-calculation, one cancellation per
+  recalculation — entered a loop under the cancel burst, preventing the
+  cross from completing. NASDAQ leadership, not knowing the root cause,
+  approved completing the cross via a failover system with the
+  validation check code removed; the cross system had fallen 19 minutes
+  behind live orders, so 30,000+ "stuck" orders were excluded, the
+  Execution App could not reconcile the executed cross and refused to
+  issue confirmations for ~2h20m, and NASDAQ unknowingly assumed a
+  ~$129M short error position, producing a net-capital deficiency and
+  price/time-priority violations. The SEC order also faults design
+  decisions: the validation-loop design, an untested failover procedure,
+  and a leftover randomization function contradicting the firm's own
+  rules.
+- *Verdict: N.* The decisive driver is behavior of code under production
+  traffic magnitude (the cancel-burst loop) plus human governance
+  decisions under uncertainty (untested failover modification,
+  position-taking) — an unknown-unknown at admission with no extractable
+  declared-vs-live mismatch that would have refused the day's operation.
+- *Machine class:* governance
+- *Admission-refusable?:* no — the loop emerges from order-flow volume,
+  explicitly barred from Q1; the failover-code-removal decision was a
+  judgment call made mid-incident, not an admissible mutation with a
+  checkable state. (The leftover randomizer contradicting NASDAQ's rule
+  text was extractable in principle, but it was not causal to the
+  disruption and is noted as residual, not verdict-driving.)
+- *Blast radius:* one IPO day → failed cross, 30,000+ stuck orders,
+  2h20m of missing confirmations, rule violations, ~$129M involuntary
+  position, $62M customer accommodation, $10M SEC penalty; spilled into
+  Zynga halt-cross handling the same day.
+
+** 06 · Dyn (managed DNS) — 2016-10-21 — N (adversarial)
+
+- *Source:* Scott Hilton (Dyn EVP Product), "Dyn Analysis Summary Of
+  Friday October 21 Attack", Dyn Blog (2016-10-26; original
+  ~dyn.com/blog/…~ now offline) —
+  https://web.archive.org/web/20191211172341/https://dyn.com/blog/dyn-analysis-summary-of-friday-october-21-attack/
+- *Causal chain:* Two large DDoS attacks (11:10–13:20 UTC and
+  15:50–17:00 UTC) hit Dyn's Managed DNS platform with masked TCP and
+  UDP floods on port 53, sourced largely from Mirai botnets (up to
+  ~100,000 malicious endpoints). The attack generated a compounding
+  storm of legitimate recursive-DNS retries — 10–20× normal traffic from
+  millions of IPs — making attack and legitimate traffic hard to
+  distinguish. Dyn mitigated with traffic shaping, anycast policy
+  manipulation, internal filtering, and scrubbing services, with
+  residual impact until ~20:30 UTC; DNS resolution for major consumer
+  services failed for much of the US internet during the waves.
+- *Verdict: N.* A determined adversary attacking infrastructure Dyn
+  operates but did not mutate: no admission-time state comparison and no
+  exposure control decisively bounds a multi-vector 1.2Tbps-class DNS
+  flood plus its retry amplification; the prevent is scrubbing capacity
+  and protocol-hardening carried by third parties (their own actions are
+  mitigation, not refusal).
+- *Machine class:* adversarial
+- *Admission-refusable?:* no — the mutation is attacker traffic in the
+  network plane; nothing at any deploy seam declares or extracts it.
+- *Blast radius:* one botnet → regional DNS resolution failures for a
+  top-managed-DNS provider → dozens of major services unreachable for
+  most of a business day; retry storms amplified the outage far beyond
+  the direct attack surface.
+
+** 07 · TSB (UK bank) — 2018-04-22 — S-pre (restore)
+
+- *Source:* FCA Final Notice to TSB Bank plc (2022-12-20) —
+  https://www.fca.org.uk/publication/final-notices/tsb-bank-plc-2022.pdf;
+  TSB Board release publishing the Slaughter and May independent review
+  (2019-11-19) —
+  https://www.tsb.co.uk/news-releases/slaughter-and-may.html (the S&M
+  report PDF itself is image-scanned; text not extractable — its
+  findings are taken from TSB's own published summary, independently
+  cross-checked against the FCA findings)
+- *Causal chain:* Over the weekend of 2018-04-20–22 TSB migrated all 5.2M
+  customers from Lloyds' platform to the newly built Proteo4UK. From
+  go-live on April 22 the platform was unstable — direct causes per the
+  FCA were "issues with IT configuration, capacity and coding": digital
+  banking failed (only ~10% of ~900,000 internet-banking logins
+  succeeded on April 23), customers saw other customers' data (440
+  customers), and digital failures cascaded into telephone and branch
+  overload. The go-live decision rested on readiness attestations that
+  were "to some extent forward-looking statements of good intention …
+  rather than statements of fact," a descoped Active-Active datacentre
+  test that "would have found" the configuration problem, and — in the
+  FCA's words — a launch after which "TSB would be unable to roll back
+  on to the LBG Platform." Normal service was not restored until 2018-12-10.
+- *Verdict: S-pre.* The go-live was admitted with a declared undo path
+  that did not exist (no rollback to LBG) and readiness evidence that
+  was prospective rather than factual while the decisive verification
+  (Active-Active config test) had been descope'd — an admission check
+  requiring a tested rollback anchor and completed, non-caveated
+  readiness evidence refuses the migration until both exist.
+- *Machine class:* restore
+- *Admission-refusable?:* yes — inv-7 (Verification: declared rollback
+  absent; required test evidence absent by explicit descope decision;
+  default-safety refusal of the go-live) + records (attestation
+  evidence_state contradicted by its own caveats).
+- *Blast radius:* one migration weekend → a retail bank's every channel
+  degraded for months (BAU only in December), 225,492 complaints,
+  £32.7M redress, £29.75M FCA fine; the scale was amplified by the
+  missing rollback path the admission check would have demanded.
+
+** 08 · SolarWinds — 2020-02-20 (insertion; disclosed 2020-12-13) — N
+   (adversarial)
+
+- *Source:* Sudhakar Ramakrishna (SolarWinds CEO), "New Findings From Our
+  Investigation of SUNBURST", SolarWinds Blog (2021-01-11) —
+  https://www.solarwinds.com/blog/new-findings-from-our-investigation-of-sunburst
+  (cross-referenced: CrowdStrike's SUNSPOT technical analysis linked
+  there)
+- *Causal chain:* Investigators located "a highly sophisticated and novel
+  code injection source" — a tool deployed into SolarWinds' build
+  environment that inserted the SUNBURST malicious code into Orion
+  Platform builds "without arousing the suspicion of our software
+  development and build teams." A test modification appeared in the
+  October 2019 release; builds from 2020-02-20 onward carried SUNBURST;
+  the code operated covertly and was removed from the environment by
+  June 2020, remaining undetected until disclosure in December 2020. The
+  trojanized builds passed SolarWinds' ordinary build-and-sign pipeline
+  and shipped to customers as legitimate updates.
+- *Verdict: N.* The mutation happened upstream of any deploy seam, inside
+  a compromised build environment: the shipped artifact was internally
+  consistent with its (poisoned) build, so no declared-vs-live identity
+  comparison at distribution fires, and no exposure control bounds a
+  stealthed backdoor that passes validation and sleeps — the prevent is
+  build-infrastructure security against a determined adversary.
+- *Machine class:* adversarial
+- *Admission-refusable?:* no — the declaration ("build from our source")
+  and the artifact agree; the compromise is of the process that defines
+  the declaration. Divergence-at-distribution cases (cf. batch-1 entry
+  10, Codecov) are refusable precisely because artifact ≠ declared
+  build; here both were attacker-controlled, so the same check has
+  nothing honest to compare.
+- *Blast radius:* one build environment → trojanized updates to ~18,000
+  Orion customers → downstream intrusions in government and industry,
+  months of covert access, industry-wide response; remediation required
+  rebuilding the build pipeline from scratch.
+
+** 09 · OVHcloud (SBG2 fire, Strasbourg) — 2021-03-10 — N
+   (physical-substrate)
+
+- *Source:* OVHcloud, "Datacenter SBG — Postmortem", network status page
+  (2021-03-10) — https://network.status-ovhcloud.com/incidents/vlcqgm66ffnz;
+  BEA-RI (Bureau d'enquêtes et d'analyses sur les risques industriels),
+  Rapport d'enquête N° MTE-BEARI-2022-005 (2022-05-24) —
+  https://www.igedd.developpement-durable.gouv.fr/IMG/pdf/rapport_ovh_67_vdif_cle01cf13.pdf
+- *Causal chain:* At 00:47 on 2021-03-10 a fire broke out in the energy
+  rooms (battery and UPS/inverter rooms) on the ground floor of SBG2,
+  with near-simultaneous fire starts on batteries and an inverter (the
+  BEA-RI notes the precise ignition causes were still under judicial
+  expertise at report date). The rooms had fire detection but no
+  automatic extinguishing system; building design (steel structure,
+  timber floors), delayed electrical safe-shutdown, and thin local water
+  supply let the fire generalize — SBG2 was destroyed, SBG1 partially
+  destroyed (4 of 12 rooms), and the whole site's power was isolated,
+  taking SBG3/SBG4 offline for weeks. At peak, ~3.6M websites / 464,000
+  domains were unreachable; customers with servers in SBG2 lost their
+  hardware entirely and were re-provisioned on new infrastructure in
+  other datacenters.
+- *Verdict: N.* A physical substrate event: no deploy-seam mutation to
+  refuse and no exposure control that bounds a datacenter fire; the
+  prevent (per BEA-RI) is physical design — automatic suppression,
+  battery-room fire behavior, emergency procedures.
+- *Machine class:* physical-substrate
+- *Admission-refusable?:* no — nothing mutable at the admission seam
+  caused or bounded the event; blast radius was set by building
+  construction and site topology.
+- *Blast radius:* one datacenter fire → SBG2 total loss, SBG1 partial,
+  site-wide power isolation → ~464,000 domains unreachable; customer
+  servers destroyed outright (no restore path exists for melted
+  hardware); recovery measured in weeks of rebuild.
+
+** 10 · Atlassian — 2022-04-05 — S-pre (gates)
+
+- *Source:* Atlassian, "Post-Incident Review on the Atlassian April 2022
+  outage" (2022-04-29) —
+  https://www.atlassian.com/engineering/post-incident-review-april-2022-outage
+- *Causal chain:* To remove a retired standalone app ("Insight – Asset
+  Management") from customer sites, an engineering team ran a deletion
+  script in production following standard peer review; a communication
+  gap meant the second production run passed *site* IDs where *app* IDs
+  were intended, and the deletion API accepted both identifier types and
+  "assumed the input was correct," with no warning distinguishing site
+  deletion from app deletion. The script deleted 883 customer sites
+  (775 customers) between 07:38 and 08:01 UTC on April 5, sequentially
+  and without any warning signal; internal monitoring missed it because
+  the deletions used a standard workflow, and the misconfiguration was
+  undetectable in staging because the customer IDs did not exist there.
+  Recovery took up to 14 days via a ~70-step per-site restoration (later
+  accelerated), and Atlassian's fix list leads with universal soft
+  deletes and "staged rollout and tested rollback plan" for deletes.
+- *Verdict: S-pre.* The resolved deletion set was extractable at
+  admission: declared scope ("delete the Insight app on these sites") vs
+  the supplied ID list (883 whole-site IDs) — a scope/identifier-type
+  consistency check refuses the run, and a destructive-scope cap (883
+  tenant deletions is degenerate for an app retirement) refuses it
+  independently.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-6 (declaration==extraction on the
+  identifier list: site-typed IDs vs app-deletion intent) + inv-13
+  (unbounded/degenerate destructive scope refuses; extraction must be
+  against live production identifiers — the staging test structurally
+  could not check them).
+- *Blast radius:* one script run → 883 sites (775 customers) deleted in
+  23 minutes → up to 14 days of restoration across a distributed
+  multi-store architecture; no data loss beyond 5 minutes, but full
+  product unavailability for affected customers and a 3-week tail.
+
+** 11 · Heroku (Salesforce) — 2022-04-13 — P (credentials)
+
+- *Source:* Bob Wise, "April 2022 Incident Review", Heroku Blog
+  (2022-06-14) — https://www.heroku.com/blog/april-2022-incident-review/
+- *Causal chain:* On April 13 GitHub notified Heroku (Salesforce) that a
+  user's OAuth token was compromised; investigation determined a threat
+  actor had obtained a Heroku machine-account token via an archived
+  private GitHub repository reached through a third-party integration,
+  used it to access a Heroku database, and on April 7 had downloaded
+  stored customer GitHub-integration OAuth tokens (later used to
+  enumerate repositories and clone customer code on GitHub). The actor
+  also exfiltrated customer hashed/salted passwords and pipeline-level
+  config vars for Review Apps and Heroku CI. Response: revoke all
+  existing Dashboard-GitHub-integration OAuth tokens, block new ones,
+  rotate customer credentials, and disable the integration.
+- *Verdict: P.* Nothing mis-declared and no corrupted state: the access
+  moved through long-lived bearer credentials stolen from storage, so
+  the prevent is credential blast-radius machinery — short-lived scoped
+  tokens and moment-of-use revalidation (inv-14 shape) bounding what one
+  stolen token can ever touch.
+- *Machine class:* credentials
+- *Admission-refusable?:* no — state-consistent access by an adversary
+  holding valid tokens; the deploy admission layer was never the failed
+  mechanism.
+- *Blast radius:* one compromised machine-account token → customer OAuth
+  token store → customer source-code access on GitHub plus password and
+  CI-secrets exposure; remediation required mass token revocation and
+  credential rotation, and the GitHub integration was shut off entirely.
+
+** 12 · Hex — 2022-11-07 — P (exposure)
+
+- *Source:* Caitlin Colgrove & Amanda Fioritto, "We took down production
+  by misconfiguring our ETL", Hex Engineering Blog (2022-11-17) —
+  https://hex.tech/blog/we-took-down-production/
+- *Causal chain:* On November 3 Hex recreated the EC2 tunnel Fivetran
+  uses to reach its production Postgres for logical-replication sync;
+  the new host's SSH fingerprint changed, and the Fivetran connection
+  began failing silently. With the consumer down, the Postgres WAL grew
+  unboundedly ("and up… and up…") until at ~12pm PT on November 7 the
+  database disk filled and Hex Cloud went down for ~2h40m. Auto-scaling
+  did not save them — each scale-up triggers a multi-hour optimization
+  during which no further resize is possible, and the WAL outgrew the
+  one completed cycle; the replica-promotion escape route was delayed by
+  an unnecessary full backup of the never-before-backed-up 1.8TB
+  replica. Fixes: disk-free and Fivetran-failure alerts (the first
+  existed but had been disabled as noisy), WAL size limits (Postgres 13
+  ~max_slot_wal_keep_size~-class caps), and moving non-essential
+  replication off production.
+- *Verdict: P.* The tunnel change was valid and nothing mis-declared; the
+  damage is post-mutation unbounded resource growth — a resource cap on
+  replication-log retention plus failure alerting is precisely the
+  exposure/blast-radius machinery that bounds a broken consumer before
+  the disk fills.
+- *Machine class:* exposure
+- *Admission-refusable?:* no — the admitted change (tunnel recreation)
+  had no extractable state mismatch; the failure mode is unbounded
+  accumulation over days, invisible at admission time.
+- *Blast radius:* one silently failing third-party sync connection →
+  production database disk full → whole-product outage ~2h40m; recovery
+  blocked by a locked optimization step and a mis-chosen backup path,
+  ending in replica promotion.
+
+** 13 · Okta — 2023-09-28 (access window) — P (credentials)
+
+- *Source:* David Bradbury (Okta CSO), "Unauthorized Access to Okta's
+  Support Case Management System: Root Cause and Remediation", Okta
+  Security (2023-11-03) —
+  https://sec.okta.com/articles/2023/11/unauthorized-access-oktas-support-case-management-system-root-cause
+- *Causal chain:* A threat actor used a stolen credential for a service
+  account (which Okta found saved into an employee's personal Google
+  profile, signed in on a work laptop, and most likely exposed via the
+  personal account or device) to access Okta's customer support case
+  management system from 2023-09-28 to 10-17, viewing and downloading
+  files for 134 customers — including HAR files containing valid session
+  tokens — which the actor used to hijack legitimate Okta sessions of 5
+  customers (including Cloudflare and 1Password, who disclosed
+  independently). Detection failed for 14 days because file-tab
+  downloads generated a different log event type than the case views
+  Okta's investigators were monitoring. Remediation: disable the service
+  account, block personal Chrome profiles on managed laptops, add
+  monitoring, and ship session-token binding to network location so
+  stolen administrator tokens fail on network change.
+- *Verdict: P.* All access was authenticated and state-consistent — a
+  valid credential moving inside the trust boundary — so the prevent is
+  credential bounding: short-lived, moment-of-use-revalidated,
+  network-bound session tokens (the shipped remediation is exactly that
+  mechanism), not any admission refusal.
+- *Machine class:* credentials
+- *Admission-refusable?:* no — no declared-vs-live mismatch existed at
+  any seam; the credential and its use were both legitimate-shaped.
+- *Blast radius:* one service-account credential → support-system file
+  store → HAR session tokens → 5 customer identity-plane hijacks across
+  security-critical vendors; remediation forced customer-facing token
+  revocation and product security changes.
+
+** 14 · Discord — 2023-11-06 — S-pre (gates)
+
+- *Source:* Mark Smith, "25% or 6 to 4: The 11/6/23 Authentication
+  Outage", Discord Engineering (2023-11-15) —
+  https://discord.com/blog/authentication-outage
+- *Causal chain:* During a scripted zone-by-zone OS upgrade of the
+  scylla-authentication cluster, zone [c] was drained at 10:52am PST into
+  a cluster already carrying a degraded NVMe disk on node b-2 (visible
+  beforehand as an anomalously slow RAID rebuild — treated as a
+  "quirk"), freshly restarted [b] nodes with unwarmed row caches, and no
+  headroom: availability immediately fell to ~25% as a retry storm
+  compounded the overload. The procedure did not verify that the
+  restarted zone's cache hit rate had reached the level Discord knows is
+  required "to safely proceed with restarting nodes" — earlier clusters
+  had given false confidence. Recovery required waiting out the ~45
+  minute RAID rebuild, partial load shedding, and node restarts;
+  Discord's fixes: double the cluster, disk-degradation detection, and
+  moving the upgrade procedure into a control plane with "far more
+  robust cluster analysis (such as the cache hit rate)" before advancing.
+- *Verdict: S-pre.* The advance-to-next-zone step is a mutating
+  operation whose declared safe-state predicate (cache hit rate at safe
+  level, no degraded disks) was checkable from extracted cluster state
+  and was not enforced — extracting it refuses the [c] step and parks the
+  upgrade at a recoverable point, so the incident never opens.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-11 (declared duty: verify safe
+  cache-hit level before advancing; extracted: not enforced) + inv-6
+  (extracted cluster health vs declared safe-to-advance state).
+  Residual named: the degraded disk itself is a substrate defect; the
+  refusal targets the upgrade advance that converted it into an outage.
+- *Blast radius:* one zone drain → authentication lookups failing
+  platform-wide (~50 minutes, availability at 25%) — every Discord
+  action requiring auth was unavailable; bounded only by waiting out the
+  rebuild clock.
+
+** 15 · CrowdStrike — 2024-07-19 — S-pre (gates)
+
+- *Source:* CrowdStrike, "External Technical Root Cause Analysis —
+  Channel File 291" (2024-08-06) —
+  https://www.crowdstrike.com/content/dam/crowdstrike/www/en-us/wp/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf
+- *Causal chain:* Falcon's new IPC Template Type defined 21 input
+  parameter fields, but the sensor integration code supplied only 20 to
+  the Content Interpreter; the mismatch "evaded multiple layers of build
+  validation and testing" because all test and field Template Instances
+  used wildcard matching for the 21st field. On July 19 at 04:09 UTC two
+  new IPC Template Instances with a non-wildcard 21st criterion shipped
+  in Channel File 291 — Rapid Response Content, pushed to Windows
+  sensors multiple times a day with no staged deployment — and the
+  Content Interpreter, reading the expected-but-nonexistent 21st input,
+  performed an out-of-bounds read that crashed Windows machines on the
+  next named-pipe event (BSOD boot loop). Mitigations: compile-time
+  validation that a Template Type's input count matches the sensor code
+  (deployed within 8 days, verified across all Template Types), runtime
+  bounds checks, corrected Content Validator cross-checks, and staged
+  deployment rings with bake time for Template Instances.
+- *Verdict: S-pre.* The fatal property was extractable at publication:
+  the declared Template Type (21 inputs) vs the extracted interpreter
+  contract (20 inputs) is a declaration==extraction mismatch on the
+  content artifact itself — CrowdStrike's own first mitigation is a
+  compile-time admission check that refuses exactly this, and the
+  Content Validator's cross-check (expectation 21 vs supplied 20)
+  refuses the channel file at distribution independently.
+- *Machine class:* gates
+- *Admission-refusable?:* yes — inv-6 (declared schema vs extracted
+  consumer contract on the artifact) + inv-16 shape (unbounded global
+  content propagation over an interface whose constraint set was
+  inconsistent). Residual named honestly: the crash behavior on
+  matching input is runtime; the refusal rests on the extracted 20-vs-21
+  mismatch, which was present and checkable before July 19.
+- *Blast radius:* one channel file → kernel crash loops on ~8.5M Windows
+  machines → global grounding of airlines, hospitals, broadcasters, and
+  banks; recovery required per-machine manual remediation because the
+  crash preceded boot.
+
+** 16 · OpenAI — 2024-12-11 — P (exposure)
+
+- *Source:* OpenAI Status, "API, ChatGPT & Sora Facing Issues" incident
+  ctrsv3lwd797 with published post-mortem write-up (2024-12-12) —
+  https://status.openai.com/incidents/ctrsv3lwd797 (canonical write-up:
+  https://status.openai.com/incidents/01JMYB483C404VMPCW726E8MET/write-up)
+- *Causal chain:* At 3:12pm PST OpenAI deployed a new telemetry service
+  fleet-wide after staging passed; its configuration caused every node
+  in each Kubernetes cluster to issue control-plane API operations whose
+  cost scaled with cluster size, overwhelming the Kubernetes API servers
+  in most large clusters — a scale-dependent failure staging could not
+  catch. DNS depends on the control plane, and as node DNS caches
+  expired over ~20 minutes (delaying visibility while the rollout
+  continued), service discovery failed across the platform: ChatGPT, the
+  API, and Sora were down from 3:16pm to as late as 7:38pm PST.
+  Remediation was locked out — fixing the deployment required the very
+  control plane it had overloaded — and required parallel scale-downs,
+  admin-API blocking, and API-server scaling. Committed fixes: robust
+  phased rollouts monitoring control-plane health, fault-injection
+  testing, break-glass control-plane access, and decoupling data plane
+  from control plane.
+- *Verdict: P.* The configuration was tested, resource-checked, and
+  well-formed — the failure is behavior under fleet-scale load, an
+  unknown-unknown at admission — so the prevent is exactly the exposure
+  machinery that was missing: phased rollout with halt predicates on
+  cluster (not just service) health, which OpenAI committed to.
+- *Machine class:* exposure
+- *Admission-refusable?:* no — no pre-mutation state mismatch exists;
+  staging + per-cluster resource tuning were done and the decaying-fault
+  signature (DNS cache expiry) defeats short observation windows by
+  construction.
+- *Blast radius:* one telemetry config → control-plane failure in most
+  large clusters → all OpenAI products down ~4.5h, with remediation
+  itself locked out by the failure; recovery required three parallel
+  infrastructure interventions.
+
+* Batch tally (n=16)
+
+| Verdict | identity | gates | races | bootstrap | restore | records | / S-pre | exposure | compatibility | credentials | / P | distributed | physical | adversarial | governance | / N |
+|---+----------+-------+-------+-----------+---------+---------+---------+----------+---------------+-------------+-----+-------------+----------+-------------+------------+-----|
+| S-pre | 0 | 4 | 0 | 0 | 1 | 1 | *6* | | | | | | | | | |
+| P | | | | | | | | 2 | 0 | 2 | *4* | | | | | |
+| N | | | | | | | | | | | | 2 | 1 | 2 | 1 | *6* |
+| total | 0 | 4 | 0 | 0 | 1 | 1 | 6 | 2 | 0 | 2 | 4 | 2 | 1 | 2 | 1 | 6 |
+
+* Batch composition note
+
+Sixteen entries spanning 2008–2024 with five pre-2015 cases (AWS S3 2008,
+Gmail 2009, Foursquare 2010, AWS EBS 2011, Nasdaq 2012) and six non-US
+organizations (Google and AWS aside: Dyn, TSB, OVHcloud, Hex is US but
+sub-major-league, Discord, CrowdStrike is US; strictly non-US: Dyn, TSB,
+OVHcloud, plus SolarWinds' victim set) — drawn 11/16 from systematic
+frames (AWS message archive, regulatory corpus, aggregation sites,
+status archives) and 5/16 from famous canon. The S-pre share (6/16) sits
+below batch 1's canon-skewed 10/18, and within it *gates* dominates (4):
+three of those are maintenance/schema-mutation admission shapes on
+procedures and artifacts (Atlassian's ID-typed deletion list, Discord's
+unsafe-to-advance upgrade step, CrowdStrike's 21-vs-20 contract
+mismatch) rather than code deployments — supporting the thesis's
+"admission seam is where declared-vs-extractable divergence lives" while
+showing the seam covers operational procedures, not just code. The N
+tail is as predicted diverse: two emergent distributed-state cascades
+(2009, 2010 — the era's substrate style), one physical fire, two
+adversarial events (the corpus's first: a network DDoS and a
+build-chain compromise, coded N for opposite reasons — attack plane vs
+poisoned declaration source), one regulatory-finding governance case
+(Nasdaq). Credentials recurred (Heroku, Okta) with distinct root causes
+from batch 1's CircleCI — long-lived bearer credentials at rest remain
+the P-credentials pattern. The 2011 EBS verdict joins the change-scope
+family (cf. batch-1 AWS 2017, Facebook 2021) but from a new angle
+(mis-routed maintenance traffic), and the AWS-2008 records verdict shows
+the records class reaching *internal* state messages, not just quota
+metadata.
+
+* Honesty notes
+
+- *Not found, excluded:* "Skype 2010-12 outage" — Skype's CIO post-mortem
+  (Lars Rabbe, late Dec 2010) is extensively quoted in secondary press
+  (BBC, PCWorld, Mashable) but the primary Skype blog post is no longer
+  retrievable live and no verified archived primary URL surfaced within
+  this batch's budget; excluded rather than sourced from press quoting.
+  "Signal 2021 outages (Jan, Sep)" — no formal primary post-mortem with
+  a causal chain surfaced, only incident status notes and press;
+  excluded. "AWS S3 Feb 2008 outage" — candidate dropped in favor of the
+  July 2008 event (same service/era; keeping one avoids near-duplicate
+  mechanics per the root-cause rule). "GCP quota incident 2019-06-02" —
+  intentionally skipped: near-duplicate mechanism family of batch-1
+  entry 09 (quota records), and the later Google case is the better
+  documented of the two.
+- *Archive/mirror sourcing:* AWS 2008-07-20 (entry 01) and Dyn 2016
+  (entry 06) primaries are offline; the full texts were verified through
+  a postmortem.io reproduction (which itself links the archived AWS
+  status URL) and the Internet Archive snapshot respectively. The TSB
+  Slaughter and May report PDF is image-scanned (no text layer); its
+  findings were taken from TSB's own board summary of the report and
+  cross-checked against the FCA final notice, which is the
+  verdict-driving source for entry 07.
+- *Borderline codings, named:* entry 04 (EBS 2011) hangs S-pre on the
+  mis-executed traffic shift as trigger; had the shift executed
+  correctly, a zonal partition could still have been engineered by
+  other means, so the substrate-hardening prevent (N-shaped) coexists —
+  stated in the entry. Entry 14 (Discord) hangs S-pre on the unenforced
+  safe-to-advance predicate; a reader prioritizing the degraded disk
+  would call the same case substrate-driven — the refusal targets the
+  advance step, not the disk. Entry 15 (CrowdStrike) could read P
+  (staged rollout absent) if the 21-vs-20 mismatch is judged
+  non-extractable in practice; I judge it extractable because the RCA
+  shows the validator and compiler hold both numbers, and CrowdStrike's
+  own fix #1 is an admission-time check. Entry 08 (SolarWinds) codes N
+  adversarial where a distribution-time identity check family (batch-1
+  entry 10) codes S-pre: the distinction (poisoned declaration source vs
+  divergent artifact) is stated in the entry and is load-bearing for
+  the taxonomy.
+- *Independence:* every verdict above was written from the causal chain
+  composed from the cited primary sources before the tally was taken;
+  the 2026-11/2026-12 census files were not opened during coding and no
+  census verdict was consulted, copied, or inverted. Any divergence from
+  census verdicts on shared cases (AWS EBS 2011, Dyn 2016, TSB 2018 are
+  plausible census cases) is legitimate independent output and should be
+  reconciled only in the merged-corpus analysis, not by editing these
+  entries.
+- *Batch-level caveat:* n=16, one batch of a 50-target corpus; no
+  kill/survive evaluation issues from it. Class gaps (identity, races,
+  bootstrap, compatibility at 0) are batch composition, not corpus
+  claims.

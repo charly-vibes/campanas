@@ -691,3 +691,143 @@ thresholds — evaluation happens at n=50, this is a signal only):
   before §Batch tally was composed; census per-case verdicts were not
   consulted during coding; census-cited facts used here (Render timeline,
   invariant numbering) were re-verified from the primary sources listed.
+
+* Merged corpus (n=44, 2026-12-03)
+
+Merged tally of batch 1 (this file, n=18), batch 2
+(docs/investigation/2026-12-post-mortem-coding-batch2.org, n=16), and
+batch 3 (docs/investigation/2026-12-post-mortem-coding-batch3.org,
+n=16): 50 entries, evaluated at corpus completion against the frozen
+thresholds of §PROTOCOL. No entry below was re-coded; collisions were
+adjudicated by the frozen decision tree only.
+
+** Recount sanity check
+
+Every batch tally was recomputed entry-by-entry from the codings, not
+from the batch's own summary line:
+
+- *Batch 1 recount:* S-pre 10 (identity 2 · gates 4 · races 1 ·
+  bootstrap 0 · restore 2 · records 1), P 3 (exposure 2 · credentials
+  1), N 5 (distributed 3 · physical 1 · governance 1). *Matches the
+  batch tally line — no discrepancy.*
+- *Batch 2 recount:* S-pre 6 (gates 4 · restore 1 · records 1), P 4
+  (exposure 2 · credentials 2), N 6 (distributed 2 · physical 1 ·
+  adversarial 2 · governance 1). *Matches the batch tally line — no
+  discrepancy.*
+- *Batch 3 recount:* S-pre 8 (identity 2 · gates 4 · restore 1 ·
+  records 1), P 3 (exposure 2 · credentials 1), N 5 (distributed 1 ·
+  physical 2 · adversarial 2). *Matches the batch tally line — no
+  discrepancy.*
+
+** Corpus composition (per batch)
+
+| Batch | n | S-pre | P | N | Class spread (S-pre → P → N) | Systematic : canon sampling |
+|---+---+---+---+---+---+---|
+| 1 (this file) | 18 | 10 | 3 | 5 | id 2 · gates 4 · races 1 · boot 0 · restore 2 · records 1 → exp 2 · cred 1 → dist 3 · phys 1 · gov 1 · adv 0 | 10/18 : 8/18 (pre-declared anchors) |
+| 2 | 16 | 6 | 4 | 6 | gates 4 · restore 1 · records 1 → exp 2 · cred 2 → dist 2 · phys 1 · gov 1 · adv 2 | 11/16 : 5/16 |
+| 3 | 16 | 8 | 3 | 5 | id 2 · gates 4 · restore 1 · records 1 → exp 2 · cred 1 → dist 1 · phys 2 · adv 2 | 15/16 : 1/16 |
+| *Pooled* | *50* | *24* | *10* | *16* | — | *36/50 = 72% systematic* |
+
+** Collision adjudications (frozen decision tree; no re-coding)
+
+- *TSB 2018-04 (batch 2 #07 = S-pre/restore vs batch 3 #06 =
+  S-pre/identity):* merged as *S-pre/restore*. The FCA final notice —
+  the verdict-driving primary — makes the decisive refusal the absent
+  rollback anchor and the descope'd Active-Active test evidence (inv-7
+  default-safety), which is the restore class's expression; the twin-DC
+  configuration divergence batch 3 codes is one extractable defect among
+  several, not the refusal's load-bearing leg. *Threshold-insensitive:*
+  both codings are S-pre, so purity and coverage are identical either way.
+- *Atlassian 2022-04-05 (batch 2 #10 = S-pre/gates vs batch 3 #13 =
+  S-pre/identity):* merged as *S-pre/identity*. The decisive extractable
+  is target identity — declared app-removal intent vs 883 resolved
+  whole-site IDs (inv-5/6 + inv-13); "gates" names the failed peer-review
+  process, but the refusal expression itself is the identifier-type
+  mismatch. *Threshold-insensitive:* both codings are S-pre.
+- *Agreement collisions — SolarWinds 2020 (b2 #08 / b3 #10), OVHcloud
+  SBG2 2021 (b2 #09 / b3 #11), CrowdStrike 2024-07-19 (b2 #15 / b3
+  #16):* verdict and class agree in each pair (N/adversarial, N/
+  physical-substrate, S-pre/gates respectively); deduped to single
+  merged entries citing both files. *Threshold-insensitive:* the dedupe
+  moves one refusable case (CrowdStrike) out of the denominator, and
+  coverage clears 30% under every candidate n below.
+- *Okta 2023-09-28 (b2 #13) vs Okta 2022-01-16 (b3 #12):* *distinct
+  incidents, both stay.* Different root causes (2023: stolen
+  service-account credential → HAR session-token theft; 2022: Sitel
+  vendor credential / Lapsus$ access), both P/credentials.
+- *Dyn 2016-10-21 / Basecamp 2014-03-24:* batch 3's one-root-cause
+  collapse *stands* (volumetric-extortion DDoS is one root cause;
+  earliest well-documented case = Basecamp 2014, N/adversarial). Note
+  the cross-file consequence: batch 2's Dyn entry also collides with
+  batch 3's Basecamp entry, so the pair counts once across the corpus.
+
+** Distinct-incident count (n)
+
+50 entries − 5 cross-file same-incident duplicates (TSB, Atlassian,
+SolarWinds, OVHcloud, CrowdStrike) − 1 one-root-cause collapse across
+files (Dyn 2016 into Basecamp 2014) = *44 distinct root causes*. The
+assignment's working figure of 49 subtracted only the batch-3 Dyn
+collapse; the five collision pairs adjudicated above must dedupe under
+the same frozen one-root-cause rule, so the merged corpus is evaluated
+at *n=44*, not 49. (At the un-deduped n=49 accounting every threshold
+below still passes, so the verdict is insensitive to the count
+correction.)
+
+** Merged tally (distinct incidents, n=44)
+
+| Verdict | identity | gates | races | bootstrap | restore | records | / S-pre | exposure | compatibility | credentials | / P | distributed | physical | adversarial | governance | / N |
+|---+----------+-------+-------+-----------+---------+---------+---------+----------+---------------+-------------+-----+-------------+----------+-------------+------------+-----|
+| S-pre | 3 | 10 | 1 | 0 | 4 | 3 | *21* | | | | | | | | | |
+| P | | | | | | | | 6 | 0 | 4 | *10* | | | | | |
+| N | | | | | | | | | | | | 6 | 3 | 2 | 2 | *13* |
+| total | 3 | 10 | 1 | 0 | 4 | 3 | 21 | 6 | 0 | 4 | 10 | 6 | 3 | 2 | 2 | 13 |
+
+(Adjudicated classes applied: TSB → restore, Atlassian → identity,
+CrowdStrike → gates; Dyn/Basecamp → adversarial, counted once.)
+
+** Threshold evaluation (frozen numbers)
+
+- *(a) cluster purity:* all 21 S-pre entries carry a class in
+  {identity, gates, races, bootstrap, restore, records} → *21/21 =
+  100%* (kill bar: <67%) — *holds.*
+- *(b) refusal coverage:* 21/44 distinct incidents are
+  admission-refusable (every S-pre verdict carries a concrete named
+  invariant + predicate class; no P or N entry claims one) → *21/44 =
+  47.7%* (kill bar: <30%) — *holds.* At the naive n=49 accounting it is
+  42.9%; at n=50 raw entries, 21/50 = 42% — holds under all three.
+- *Secondary (frozen, descriptive, non-killing):* P concentration
+  10/10 in exposure/credentials (compatibility 0) = 100% ≥50% — holds.
+  N concentration 13/13 in distributed/physical/adversarial/governance
+  = 100% ≥50% — holds. Both predicted class mappings validate.
+
+** Verdict
+
+*SURVIVE at n=44: cluster purity 100% (≥67%) and refusal coverage
+47.7% (≥30%) both hold — the softened admission-safety taxonomy is not
+falsified by this corpus.* Declared caveats carried from the batches
+themselves: (i) *canon skew residual* — batch 1 is 8/18 pre-declared
+anchors and the pooled systematic share is 72%, so S-pre shares remain
+upper-biased against the industry base rate; (ii) *races/bootstrap
+thinness* — races has one case corpus-wide (GitHub 2018-10) and
+bootstrap is empty across all three batches, so those two classes'
+cluster contribution is untested rather than confirmed (batch 3's own
+question — whether they are "fiction for this corpus" — stays open);
+(iii) the *registry class is absent from public corpora* per the
+industry census's own UNVERIFIED note, so no registry-seam entry exists
+to code; and (iv) per the batches' shared interpretation-scope note,
+"admission-refusable" means campanas-as-specified could refuse, not
+that industry would adopt the refusal.
+
+** Provenance
+
+- Batch 1: docs/investigation/2026-12-post-mortem-coding.org (n=18),
+  coded under the §PROTOCOL pre-registered 2026-12-03T21:18:21Z before
+  any incident was coded or searched.
+- Batch 2: docs/investigation/2026-12-post-mortem-coding-batch2.org
+  (n=16), coded independently by a sibling agent under the same frozen
+  protocol; the census files were not consulted.
+- Batch 3: docs/investigation/2026-12-post-mortem-coding-batch3.org
+  (n=16), coded independently under the same frozen protocol; batch 2's
+  file was read only after batch 3's verdicts were written, solely to
+  add collision markers. Cross-file duplicates were reconciled only
+  here, in this merged section, per the batches' independence notes.
