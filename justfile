@@ -34,15 +34,17 @@ DECLARED_VANDELAY_FLIP_SHA := "5db34e1da508ee8adfa4a088edae382c92319f629ddeff95b
 DECLARED_BOGART_PIPELINE_TREE_SHA := "c75f54ada94a748dafe2ed4d0db88434d58de607782e3e48fc31503742eda2b9"
 
 # Print the digests the adoption fixtures currently pin (committed state).
+# env -u: hook environments export GIT_DIR, which overrides -C and would
+# point the subrepo commands at THIS repo's HEAD.
 adopt-digests:
-    @git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1
-    @git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1
+    @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1
+    @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1
 
 # Refuse when an adopted source drifted from what the fixtures pin.
 adopt-drift-check:
     #!/usr/bin/env bash
-    got_flip=$(git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1)
-    got_tree=$(git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1)
+    got_flip=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1)
+    got_tree=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1)
     status=0
     if [ "$got_flip" != "{{DECLARED_VANDELAY_FLIP_SHA}}" ]; then
         echo "REFUSED: vandelay release_flip.sh ($got_flip) drifted from the digest the adoption fixtures pin ({{DECLARED_VANDELAY_FLIP_SHA}}) — re-read the source, update the fixtures and this digest"
