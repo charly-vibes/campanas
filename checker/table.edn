@@ -10,10 +10,17 @@
 ;;   admissions.
 ;; - M-flip carries the C1 bootstrap vocabulary (:never-live → :staged-first)
 ;;   so inv-9 (first deploy first-class) is nameable in preconditions.
+;; - P3 required-set derivation (the table owns it, 2026-12-03): M-record
+;;   is :requires-operator (R6 — gating it writes the record, so the
+;;   declaration must carry :principal + :session-kind); M-install is
+;;   :requires-constraints (R8 — gating it mutates a resource surface, so
+;;   the declaration must carry the inv-16 constraint block, checked at
+;;   compare dispatch where the invariant identity lives).
 ;;
 ;; :invariants is informative data riding alongside the machines: the 14
-;; v0.1 invariants + the 2 probes (R2/R8) with their predicate classes —
-;; the fixture index in design §Red→green is the normative mapping.
+;; v0.1 invariants + inv-15/inv-16 (the R2/R8 probes, absorbed at P3,
+;; 2026-12-03) with their predicate classes — the fixture index in design
+;; §Red→green is the normative mapping.
 
 {:machines
  {:M-version    {:kind :admission :outcomes #{:declared :derived :frozen}}
@@ -22,10 +29,10 @@
   :M-config     {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table}}
   :M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused}}
   :M-publish    {:kind :admission :outcomes #{:order-resolved :dry-run :published :post-verified :mirrored}}
-  :M-install    {:kind :admission :outcomes #{:staged :installed :activated}}
+  :M-install    {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true}
   :M-flip       {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
   :M-verify     {:kind :admission :outcomes #{:pass :fail}}
-  :M-record     {:kind :admission :outcomes #{:slot-open :appended}}
+  :M-record     {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true}
   :M-restore    {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
   :M-migration  {:kind :admission :outcomes #{:compat-proven :expanded :backfilled :contracted}}
   :M-exposure   {:kind :exposure  :outcomes #{:unexposed :canary :ring-N :ramping :paused :promoted :halted :rolled-back}}
@@ -49,5 +56,6 @@
   {:id "inv-12" :predicate :verification  :name "unlockable joins re-verify"}
   {:id "inv-13" :predicate :non-empty-set :name "empty destructive scope refuses"}
   {:id "inv-14" :predicate :freshness     :name "credentials re-validate at use"}
-  {:id "probe-R2" :predicate :consistency :name "secret-free payload"}
-  {:id "probe-R8" :predicate :presence    :name "runtime constraints declared + enforcement-extracted"}]}
+  {:id "inv-15" :predicate :consistency   :name "secret-free payload (R2, absorbed 2026-12-03)"}
+  {:id "inv-16" :predicate :presence      :name "runtime constraints declared — empty set ≠ unbounded (R8, absorbed 2026-12-03)"}
+  {:id "inv-16" :predicate :enforcement   :name "runtime constraints enforcement-extracted — declared-but-unenforced is a finding (R8, absorbed 2026-12-03)"}]}

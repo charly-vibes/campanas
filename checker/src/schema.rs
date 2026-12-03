@@ -84,6 +84,19 @@ pub struct MachineDef {
     /// v0.2 (C6, census campanas-ebq): machinery deliberately absent in this
     /// version; references refuse loudly instead of trapping bootstrap.
     pub declared_empty: bool,
+
+    /// P3 (R6): gating this machine writes the attempt's record — the
+    /// declaration must carry operator identity (:principal + :session-kind
+    /// as identifier fields). The machine table owns the required-set
+    /// derivation; the canonical table marks M-record.
+    pub requires_operator: bool,
+
+    /// P3 (R8): gating this machine is a mutating transition over a
+    /// resource surface — the declaration must carry a non-empty,
+    /// well-formed runtime-constraint block (inv-16). The canonical table
+    /// marks M-install.
+    pub requires_constraints: bool,
+
     // P1 (deferred, RO5U-002): `states` and transition guards land here when
     // barrier evaluation arrives; precondition `:state` membership is then
     // validated against `states`. Until then `:state` is unvalidated.
@@ -172,7 +185,9 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             None => Vec::new(),
         };
         // C6: the flag, when present, must be exactly true — "declared-empty
-        // \"yes\"" is a malformed declaration, not an empty machine.
+        // \"yes\"" is a malformed declaration, not an empty machine. The same
+        // exact-true discipline governs the P3 derivation flags (R6/R8): a
+        // truthy non-boolean is a malformed table, not a derived requirement.
         let declared_empty = match def.get("declared-empty") {
             None => false,
             Some(flag) if matches!(flag.kind, ValueKind::Bool(true)) => true,
@@ -184,6 +199,8 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
                 )))
             }
         };
+        let requires_operator = exact_true_flag(def, "requires-operator", &id.name)?;
+        let requires_constraints = exact_true_flag(def, "requires-constraints", &id.name)?;
         let collected: Vec<Sym> = entries
             .into_iter()
             .map(|x| match x.as_sym() {
@@ -201,7 +218,7 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
                 // nothing behind them can succeed or fail.
                 table.machines.insert(
                     id.clone(),
-                    MachineDef { kind, outcomes: collected, declared_empty: true },
+                    MachineDef { kind, outcomes: collected, declared_empty: true, requires_operator, requires_constraints },
                 );
                 continue;
             }
@@ -212,10 +229,25 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
         }
         table.machines.insert(
             id.clone(),
-            MachineDef { kind, outcomes: collected, declared_empty },
+            MachineDef { kind, outcomes: collected, declared_empty, requires_operator, requires_constraints },
         );
     }
     Ok(table)
+}
+
+/// P3 (R6/R8): a derivation flag must be exactly true when present — the
+/// C6 exact-true discipline extended to the required-set derivation keys.
+fn exact_true_flag(def: &Value, key: &str, machine: &str) -> Result<bool, Refusal> {
+    match def.get(key) {
+        None => Ok(false),
+        Some(flag) if matches!(flag.kind, ValueKind::Bool(true)) => Ok(true),
+        Some(other) => Err(Refusal::presence(other, format!(
+            "machine {}: :{} must be exactly true, got {}",
+            machine,
+            key,
+            short(other)
+        ))),
+    }
 }
 
 /// Validate a deployment declaration against a validated machine table.
@@ -224,7 +256,9 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
 pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
     validate_operation(d)?;
     validate_fields(d)?;
+    validate_flip_tool_pin(d)?;
     validate_barriers(d, t)?;
+    validate_operator_identity(d, t)?;
     Ok(())
 }
 
@@ -686,4 +720,84 @@ fn validate_propagation(name: &str, i: usize, p: &Value, class: PredicateClass) 
             name, i
         ))),
     }
+}
+
+/// P3 (R6): operator identity is a required field set derived from the
+/// machine table — gating a `:requires-operator` machine writes the
+/// attempt's record, and the record carries who ran it. The declaration
+/// must declare `:principal` and `:session-kind` identifier fields
+/// (Presence); the identifiers' value shape stays with inv-10's
+/// comparison-time checks.
+fn validate_operator_identity(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
+    let barriers = d.get("barriers").and_then(|b| b.as_map());
+    let Some(barriers) = barriers else { return Ok(()) };
+    for (name, barrier) in barriers {
+        let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
+        let Some(pre) = barrier.get("preconditions").and_then(|p| p.as_vector()) else {
+            continue;
+        };
+        for (i, p) in pre.iter().enumerate() {
+            let gates_record = p
+                .get("machine")
+                .and_then(|m| m.as_sym())
+                .and_then(|m| t.machines.get(m))
+                .is_some_and(|def| def.requires_operator);
+            if !gates_record {
+                continue;
+            }
+            for refkey in ["principal", "session-kind"] {
+                if d.get("fields").and_then(|f| f.get(refkey)).is_none() {
+                    return Err(Refusal::presence(p, format!(
+                        "barrier {} precondition {}: machine gating the record write requires operator identity — no :{} field is declared (R6: the record carries who ran it — :principal + :session-kind as identifiers, never a checked flag; inv-10)",
+                        name, i, refkey
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// P3 (R7): the flip-tool pin is a required field set triggered by the
+/// operation naming its flip tool. An operation carrying `:flip-tool`
+/// performs the flip with that operator-owned tool, so the declaration
+/// must pin it — a `:flip-tool-pin` field whose value is a map carrying
+/// `:tool`, `:version` and `:digest` (Presence). The pin's preflight diff
+/// against the tool's self-report is the consistency precondition the
+/// declaration itself carries (shape-based inv-5/inv-6 attribution, no
+/// new machinery).
+fn validate_flip_tool_pin(d: &Value) -> Result<(), Refusal> {
+    let Some(flip_tool) = d.get("operation").and_then(|o| o.get("flip-tool")) else {
+        return Ok(());
+    };
+    let pin = d
+        .get("fields")
+        .and_then(|f| f.get("flip-tool-pin"))
+        .ok_or_else(|| {
+            Refusal::presence(flip_tool, format!(
+                "declaration: :flip-tool names the operator's flip tool ({}) but no :flip-tool-pin field is declared (R7: the tool that flips is pinned — declared tool + version + digest; a flip by a tool unbound to the artifact is a declared-vs-actual gap)",
+                short(flip_tool)
+            ))
+        })?;
+    let value = pin
+        .get("value")
+        .and_then(|v| v.as_map())
+        .ok_or_else(|| {
+            Refusal::presence(pin, format!(
+                "field :flip-tool-pin: :value must be a map {{:tool … :version … :digest …}}, got {}",
+                pin.get("value").map(short).unwrap_or_else(|| "absent".into())
+            ))
+        })?;
+    for key in ["tool", "version", "digest"] {
+        let present = value
+            .get(&Value::k(key))
+            .is_some_and(|v| !matches!(v.kind, ValueKind::Nil));
+        if !present {
+            return Err(Refusal::presence(pin, format!(
+                "field :flip-tool-pin: pin missing :{} (R7: a pin without the {} is a wish, not a pin)",
+                key, key
+            )));
+        }
+    }
+    Ok(())
 }

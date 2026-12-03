@@ -381,8 +381,9 @@ contradiction) becomes a loud, attributable refusal instead of a
 silent pass or a trap.
 
 Census-method notes carried forward: inv-13 generalized to "any
-refusal-bearing declared set refuses when empty" (B1's empty gate set
-now witnesses it); inv-15 stays declared-witnessless (R2 origin).
+refusal-bearing declared set refuses when empty" (B1's empty gate set now
+witnesses it); inv-15 stayed declared-witnessless until P3 absorbed it
+(2026-12-03 — its own invariant id plus the payload scan, §P3 results).
 Next census round: pin the S-definition, require machine-readable
 verdict rows, down-weight nemotron-lightning (repeat hallucination
 marker).
@@ -394,8 +395,55 @@ marker).
 | P0 | schema module + all fixtures written red | fixtures fail for the right reason; schema validates every fixture's declaration |
 | P1 | checker core green on inv-5/6/13 (the Consistency/Non-emptiness spine: pure declaration-vs-extraction checks needing no barrier machinery — the minimal green core), on the external reader crate | refuse+pass pairs green; false-refusal zero |
 | P2 | all 14 v0.1 invariants green + barrier evaluation + record events | full fixture table green; first-unmet naming exact |
-| P3 | R2/R6/R7/R8 absorption probes | binary bar — absorbed = required field(s) added with no new machine kind; anything else = refuted (diff → campanas-lpl) |
+| P3 | R2/R6/R7/R8 absorption probes | binary bar — absorbed = required field(s) added with no new machine kind; anything else = refuted (diff → campanas-lpl). **Result (2026-12-03):** all four absorbed as required fields, zero new machine kinds — see §P3 results below |
 | P4 | liveness: barrier ordering acyclic + false-refusal rate measured over an independent corpus (53f adoption trees + separately authored adversarial declarations — the author-labeled fixture corpus alone is circular); self-extraction diff. Acyclicity graph: nodes = machines; edges = declared barrier order (edge A→B when the barrier ordered after A names B's state as a precondition); a cycle is a barrier ordering that gates on its own machine-state downstream | no cycles; false-refusal rate reported, not asserted. **Result (2026-12-03, campanas-51x):** 0 cycles across all three tables and all four adoption declarations; false-refusal 0/11 = 0.000, reported — measured numbers and caveats in §P4 results below |
+
+### P3 results (2026-12-03, campanas-lpl)
+
+Binary bar applied: absorbed = required field(s) added with no new
+machine kind. All four survivors absorbed; zero new machine kinds (the
+canonical table still validates with its 17 machines — asserted by
+`canonical_table_edn_validates_with_all_17_machines`). The required-set
+derivation is owned by the machine table, per §v0.2 constructs C1:
+`:requires-operator` / `:requires-constraints` flags, exact true when
+present (the C6 discipline).
+
+- **R2 → absorbed** (inv-15, Consistency): the probe's own invariant id
+  landed — the payload scan (gitleaks-class secret-shape check over every
+  declared field value and extracted surface value, refusing after the
+  ordered barriers hold; the refusal names the matched pattern, never the
+  payload) plus the `:mutually-exclusive` attribution (the relation IS the
+  R2 shape, so its violations carry inv-15, not the shape-derived
+  inv-5/inv-6). No new machine kind.
+- **R6 → absorbed** (operator identity, Presence): operator identity as
+  identifier — the declaration gating a `:requires-operator` machine
+  (M-record: gating it writes the record) must declare `:principal` +
+  `:session-kind` fields; the identifiers' value shape stays with inv-10's
+  comparison checks. No new machine kind.
+- **R7 → absorbed** (flip-tool pin, Presence + Consistency): an operation
+  naming `:flip-tool` must declare a `:flip-tool-pin` field {tool,
+  version, digest}; the preflight diff against the tool's self-report is
+  the consistency precondition the declaration itself carries (shape-based
+  inv-5/inv-6 attribution — no new machinery). No new machine kind.
+- **R8 → absorbed** (inv-16, Presence + Enforcement): the runtime-constraint
+  block required at dispatch for machines the table marks
+  `:requires-constraints` (M-install): `:runtime-constraints` = non-empty
+  collection of entries, each carrying {surface, declared-bound,
+  extraction-source, enforcement-mechanism, feasibility-check} with
+  enforcement mandatory (a bound without one is a promise); empty set ≠
+  unbounded (fail-closed); declared-but-unenforced is a finding (inv-11
+  semantics, Enforcement). The invariant identity lives at the dispatch
+  point — schema-level refusals render "schema" — which is what gives the
+  CLI its inv-16 surface (the hqy finding). No new machine kind.
+
+Attribution fixes riding P3: `eval_non_empty_set`'s empty-scope refusal
+now carries invariant id "inv-13" (was mislabeled "schema" while the
+detail named inv-13 — hqy harness finding). Iteration: `cargo test
+--test schema_red --test compare_red_first --test barrier_red_first
+--test host_free_harness` (schema_red 52, compare_red_first 21,
+barrier_red_first 57, host_free_harness 19 — the 18 hqy tests green with
+the sanctioned inv-13/inv-15 attribution drift, plus the new inv-16
+end-to-end refuse case).
 
 ### P4 results (2026-12-03, campanas-51x)
 

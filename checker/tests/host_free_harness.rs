@@ -11,11 +11,11 @@
 //! the exit/stdout/stderr shapes asserted here).
 //!
 //! Responsibilities: one refuse case per invariant inv-1..inv-14, the
-//! inv-15 probe (secret-free payload as :mutually-exclusive), the
-//! default-safety pair (§Core verdict contract), and one proceed fixture
-//! per barrier kind (locked, unlockable) asserting the record event.
-//! inv-16 has no checker surface yet (R8 probe, P3) — deliberately absent,
-//! see the phase table in schema_red.rs.
+//! inv-15 probe (secret-free payload; R2 absorbed — the refusal carries
+//! its own invariant id), the inv-16 refuse case (R8 constraint block —
+//! the CLI surface that did not exist before P3), the default-safety pair
+//! (§Core verdict contract), and one proceed fixture per barrier kind
+//! (locked, unlockable) asserting the record event.
 //!
 //! Rationale: the touchpoints contract is exit-code propagation across the
 //! process boundary (§CLI contract), so the harness must exercise the
@@ -199,6 +199,7 @@ const TABLE: &str = "{:machines {
     :M-gate     {:kind :admission :outcomes #{:refused :green :red}}
     :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched}}
     :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
+    :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true}
     :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended}}
     :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
     :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}";
@@ -497,9 +498,9 @@ fn inv12_unlockable_join_stale_reverification_refuses_before_mutation() {
 
 // --- inv-13: empty destructive scope refuses (Non-emptiness) ----------------------
 
-/// The checker's empty-scope refusal is labeled "schema" in the verdict
-/// (`eval_non_empty_set` builds it with invariant_id "schema") while the
-/// detail line carries the inv-13 attribution — assert what is observed.
+/// P3 attribution fix: the checker's empty-scope refusal carries its own
+/// invariant id "inv-13" (was mislabeled "schema" while the detail line
+/// carried the attribution).
 #[test]
 fn inv13_empty_declared_scope_refuses_before_mutation() {
     let h = Harness::new("inv13");
@@ -510,7 +511,7 @@ fn inv13_empty_declared_scope_refuses_before_mutation() {
     );
     let args = check_args(&h.write("t.edn", TABLE), &h.write("d.edn", &decl), &h.write("b.edn", &good_bundle()));
     let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    h.refuse(&args, ":M-gate", "schema", "non-empty-set", "declared", &["inv-13", "M-gate", "gate-set"], "inv-13");
+    h.refuse(&args, ":M-gate", "inv-13", "non-empty-set", "declared", &["inv-13", "M-gate", "gate-set"], "inv-13");
     h.cleanup();
 }
 
@@ -535,15 +536,13 @@ fn inv14_stale_credentials_refuses_before_mutation() {
     h.cleanup();
 }
 
-// --- inv-15 probe (R2): secret-free payload as :mutually-exclusive -----------------
+// --- inv-15 probe (R2, absorbed P3): secret-free payload ---------------------------
 //
-// The declared-witnessless probe: the published artifact's symbol set and
-// the live artifact must never co-occur — secret material in the extracted
-// surface overlaps the declared set and the flip refuses. The checker's
-// current invariant label for a consistency comparison is the declared
-// value's shape (inv-6 for collections — compare.rs module doc); the R2
-// probe has no dedicated surface yet, so the refusal asserts the class and
-// the mutual-exclusivity finding, not an "inv-15" id.
+// The probe fixture's expression is unchanged — :mutually-exclusive
+// consistency between the published payload and the live capture — but the
+// refusal now carries the probe's OWN invariant id: the relation IS the R2
+// shape (secret material and the published artifact never co-occur), so
+// its violations attribute inv-15, not the shape-derived inv-6.
 
 #[test]
 fn inv15_probe_secret_free_payload_overlap_refuses() {
@@ -560,7 +559,32 @@ fn inv15_probe_secret_free_payload_overlap_refuses() {
     );
     let args = check_args(&h.write("t.edn", TABLE), &h.write("d.edn", &decl), &h.write("b.edn", &b));
     let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    h.refuse(&args, ":M-config", "inv-6", "consistency", "contradicted", &["mutually-exclusive", "M-config", "release-notes"], "inv-15 probe");
+    h.refuse(&args, ":M-config", "inv-15", "consistency", "contradicted", &["inv-15", "mutually-exclusive", "M-config", "release-notes"], "inv-15 probe");
+    h.cleanup();
+}
+
+// --- inv-16 (R8, absorbed P3): the constraint block end-to-end ----------------------
+//
+// The CLI surface that did not exist before P3 (hqy finding): gating
+// :M-install (the canonical table's :requires-constraints machine — the
+// mutating transition over the resource surface) without a declared
+// :runtime-constraints block passes the schema (the block is an
+// invariant-level rule, not a shape rule) and refuses at dispatch with its
+// own invariant id, before any mutation — the stub log stays empty.
+
+#[test]
+fn inv16_missing_constraint_block_refuses_before_mutation() {
+    let h = Harness::new("inv16");
+    let decl = decl(
+        "deploy",
+        FIELDS,
+        &locked("{:machine :M-install :state :installed :predicate :non-empty-set :field :gate-set}"),
+    );
+    let args = check_args(&h.write("t.edn", TABLE), &h.write("d.edn", &decl), &h.write("b.edn", &good_bundle()));
+    let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    // The constraint check runs before the state clause, so the refusal
+    // fires even though the bundle observes no M-install state at all.
+    h.refuse(&args, ":M-install", "inv-16", "presence", "declared", &["inv-16", "M-install", "runtime-constraints", "unbounded"], "inv-16");
     h.cleanup();
 }
 

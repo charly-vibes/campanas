@@ -267,6 +267,146 @@ fn malformed_bundle_entry_refuses_presence() {
     assert!(r.detail.contains(":value"), "detail must name the missing key: {}", r.detail);
 }
 
+// --- P3: inv-15 payload scan (R2, absorbed 2026-12-03) ---------------------------
+//
+// After the declared barriers hold, every declared field value and every
+// extracted surface value is scanned for secret-shaped material
+// (gitleaks-class). A hit refuses inv-15 with its own invariant id; the
+// refusal names the matched PATTERN, never the payload value — a refusal
+// line that printed the secret would leak it into the record stream
+// inv-15 exists to guard.
+
+/// A minimal locked-flip declaration plus one extra declared field.
+fn scan_decl(notepad_value: &str) -> String {
+    format!(
+        "{{:operation {{:kind :deploy :risk-class :high}}
+          :fields {{
+            :gate-set {{:epistemic-class :declarable :evidence-state :declared :value #{{:test-suite}}}}
+            :notepad  {{:epistemic-class :declarable :evidence-state :declared :value \"{notepad_value}\"}}
+          }}
+          :barriers {{:flip {{:kind :locked
+            :preconditions [{{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}}]}}}}}}",
+        notepad_value = notepad_value,
+    )
+}
+
+fn scan_bundle(extra_surface: Option<&str>) -> String {
+    let extra = extra_surface.unwrap_or("");
+    format!(
+        "{{:extracted {{{}}}
+          :machines {{:M-gate {{:state :green :evidence-state :known
+                                :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :reference-time \"2026-12-03T12:00:00Z\"}}",
+        extra,
+    )
+}
+
+#[test]
+fn inv15_secret_shaped_declared_field_refuses() {
+    let r = checked(&scan_decl("password=hunter2"), &scan_bundle(None))
+        .expect_err("a secret-shaped declared payload must refuse");
+    assert_eq!(r.predicate, PredicateClass::Consistency);
+    assert!(r.detail.contains("inv-15"), "detail must name inv-15: {}", r.detail);
+    assert!(r.detail.contains("notepad"), "detail must name the field: {}", r.detail);
+    assert!(r.detail.contains("password="), "detail names the matched pattern: {}", r.detail);
+    // The refusal names the pattern, never the payload: the secret value
+    // itself must not ride the refusal line into the record stream.
+    assert!(!r.detail.contains("hunter2"), "no payload value in the refusal: {}", r.detail);
+}
+
+#[test]
+fn inv15_secret_shaped_extracted_surface_refuses() {
+    let b = scan_bundle(Some(
+        ":artifact-tree {:evidence-state :known :value \"AKIAIOSFODNN7EXAMPLE\" :source \"p\" :observed-at \"2026-12-03T11:00:00Z\"}",
+    ));
+    let r = checked(&scan_decl("preflight notes for the operator"), &b)
+        .expect_err("a secret-shaped extracted surface must refuse");
+    assert_eq!(r.predicate, PredicateClass::Consistency);
+    assert!(r.detail.contains("inv-15"), "detail must name inv-15: {}", r.detail);
+    assert!(r.detail.contains("artifact-tree"), "detail must name the surface: {}", r.detail);
+    assert!(r.detail.contains("extracted"), "detail names the side: {}", r.detail);
+    assert!(!r.detail.contains("AKIAIOSFODNN7EXAMPLE"), "no payload value in the refusal: {}", r.detail);
+}
+
+/// False-refusal witness: the same declaration with benign payload
+/// proceeds — the scan is shape-shaped, not paranoid.
+#[test]
+fn inv15_benign_payload_proceeds() {
+    checked(&scan_decl("preflight notes for the operator"), &scan_bundle(None))
+        .expect("benign payload proceeds");
+}
+
+/// inv-15 attribution: :mutually-exclusive IS the R2 shape (secret material
+/// and the payload never co-occur), so its violations carry inv-15 — not
+/// the shape-derived inv-6 — even with no secret-shaped names anywhere.
+#[test]
+fn inv15_mutually_exclusive_overlap_refuses_as_inv15() {
+    let d_text = "{:operation {:kind :deploy :risk-class :high}
+      :fields {:vault-path {:epistemic-class :declarable :evidence-state :declared :value #{:creds-file}}}
+      :barriers {:flip {:kind :locked
+        :preconditions [{:machine :M-config :state :matched :predicate :consistency
+                         :relation :mutually-exclusive :declared :vault-path :extracted :live-vault}]}}}";
+    let b_text = "{:extracted {:live-vault {:evidence-state :known :value #{:creds-file :audit-log} :source \"p\" :observed-at \"2026-12-03T11:00:00Z\"}}
+      :machines {:M-config {:state :matched :evidence-state :known :source \"p\" :observed-at \"2026-12-03T00:00:00Z\"}}
+      :reference-time \"2026-12-03T12:00:00Z\"}";
+    let r = checked(d_text, b_text).expect_err("mutual-exclusivity overlap must refuse");
+    assert_eq!(r.predicate, PredicateClass::Consistency);
+    assert!(r.detail.contains("inv-15"), "detail must name inv-15: {}", r.detail);
+    assert!(!r.detail.contains("inv-6"), "not the shape-derived label: {}", r.detail);
+}
+
+// --- P3: R7 preflight check — the pin vs the tool's self-report ----------------
+//
+// R7's schema half (the pin field's presence/shape) is schema_red.rs; the
+// preflight half rides the existing consistency machinery: the declaration
+// carries a plain :consistency precondition pin-vs-self-report, and a
+// stale tool self-report refuses. The pin is map-valued, so the
+// shape-based label is inv-6 (declaration == extraction — the tool must
+// self-report exactly what the declaration pinned); a digest-string pin
+// half would label inv-5.
+
+fn pin_decl(digest: &str) -> String {
+    format!(
+        "{{:operation {{:kind :deploy :risk-class :high :flip-tool :release-flip}}
+          :fields {{
+            :flip-tool-pin {{:epistemic-class :declarable :evidence-state :declared
+                             :value {{:tool \"release_flip.sh\" :version \"3.1.4\" :digest \"{digest}\"}}}}
+            :gate-set {{:epistemic-class :declarable :evidence-state :declared :value #{{:test-suite}}}}
+          }}
+          :barriers {{:flip {{:kind :locked
+            :preconditions [{{:machine :M-config :state :matched :predicate :consistency
+                              :declared :flip-tool-pin :extracted :flip-tool-self-report}}]}}}}}}",
+        digest = digest,
+    )
+}
+
+fn pin_bundle(digest: &str) -> String {
+    format!(
+        "{{:extracted {{:flip-tool-self-report {{:evidence-state :known
+                                :value {{:tool \"release_flip.sh\" :version \"3.1.4\" :digest \"{digest}\"}}
+                                :source \"flip-tool --report-digest\" :observed-at \"2026-12-03T11:00:00Z\"}}}}
+          :machines {{:M-config {{:state :matched :evidence-state :known
+                                  :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :reference-time \"2026-12-03T12:00:00Z\"}}",
+        digest = digest,
+    )
+}
+
+#[test]
+fn r7_stale_flip_tool_self_report_refuses() {
+    let r = checked(&pin_decl("sha256:flip"), &pin_bundle("sha256:stale"))
+        .expect_err("a flip tool whose self-report diverges from the pin must refuse");
+    assert_eq!(r.predicate, PredicateClass::Consistency);
+    assert!(r.detail.contains("inv-6"), "pin is map-valued: {}", r.detail);
+    assert!(r.detail.contains("M-config"), "detail must name the machine: {}", r.detail);
+}
+
+#[test]
+fn r7_matching_flip_tool_self_report_proceeds() {
+    checked(&pin_decl("sha256:flip"), &pin_bundle("sha256:flip"))
+        .expect("pinned tool matching its self-report proceeds");
+}
+
 // --- read.rs: text → Value round-trip against constructor trees ------------------
 
 #[test]

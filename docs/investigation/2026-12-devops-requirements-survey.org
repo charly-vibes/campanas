@@ -262,11 +262,36 @@ they do not replace them.
 | R7 | M-tool flip-tool pinning | adopt-declare | adopt confirmed | 51x + harness |
 | R8 | M-budget runtime-constraint declaration surface | adopt-declare (declaration only) | unchanged (untrialed) | 51x schema + harness |
 
+* P3 absorption probe results (2026-12-03 — campanas-lpl, R2/R6/R7/R8)
+
+The schema probe (falsifiable next step 1) ran against the landed
+checker (campanas-51x, design §P3): binary bar — absorbed = required
+field(s) added with no new machine kind; anything else = refuted. All
+four survivors absorbed; zero new machine kinds (canonical table still
+validates with its 17 machines). Red-first evidence: refuse/pass pairs
+in checker/tests/{schema_red,compare_red_first,barrier_red_first}.rs +
+the inv-16 end-to-end case in checker/tests/host_free_harness.rs; the
+diff summary lives in design §P3 results (machine-table-barrier-dsl.md).
+
+| R | Probe | P3 outcome (2026-12-03) |
+|---+-------+-------------------------|
+| R2 | inv-15 secret-free payload | *absorbed* — inv-15 carries its own invariant id: the payload scan (gitleaks-class secret-shape check over declared fields + extracted surfaces, refusing after the ordered barriers hold; the refusal names the pattern, never the payload value) + :mutually-exclusive attribution (the relation IS the R2 shape). Consistency; no new machine kind |
+| R6 | operator identity | *absorbed* — :principal + :session-kind are required fields for declarations gating a :requires-operator machine (M-record: gating it writes the record, so the record carries who ran it); identifier value shape stays with inv-10. Presence; no new machine kind |
+| R7 | flip-tool pinning | *absorbed* — an operation naming :flip-tool must declare :flip-tool-pin {tool, version, digest}; the preflight diff against the tool's self-report rides the existing consistency machinery. Presence + Consistency; no new machine kind |
+| R8 | runtime-constraint block | *absorbed* — :runtime-constraints required at dispatch for :requires-constraints machines (M-install): non-empty entries, each {surface, declared-bound, extraction-source, enforcement-mechanism, feasibility-check}, enforcement mandatory (a bound without one is a promise); empty set ≠ unbounded (fail-closed); declared-but-unenforced is a finding (inv-11 semantics). Presence + Enforcement; no new machine kind |
+
+Riding the same landing: inv-13's empty-scope refusal now carries
+invariant id "inv-13" (was mislabeled "schema" on stdout while the detail
+named inv-13 — the hqy harness finding), and the CLI gained its inv-16
+surface (the second hqy finding — "inv-16 has no checker surface yet").
+
 * Falsifiable next steps (smallest first)
 
 1. Schema probe: does the campanas-51x declaration schema absorb R2/R6/R7
    without new machine kinds? (If R2 needs a machine, the invariant
-   formulation is wrong.)
+   formulation is wrong.) → *run 2026-12-03: absorbed* — R2/R6/R7/R8 all
+   absorbed as required fields with no new machine kind (see * P3
+   absorption probe results above).
 2. R1 evidence probe: enumerate every cron/timer job on the box
    (bogart daily job, folds, backups, bd exports) and tag each with its
    failure-visibility — the local mini-census for the M-schedule claim.

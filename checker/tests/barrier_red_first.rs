@@ -30,6 +30,7 @@ fn table_text() -> String {
         :M-gate     {:kind :admission :outcomes #{:refused :green :red}}
         :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched}}
         :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
+        :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true}
         :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended}}
         :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
         :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}"
@@ -771,6 +772,164 @@ fn enforcement_without_extracted_target_refuses_at_dispatch() {
         "missing :extracted",
     );
     assert_eq!(r.predicate_class, PredicateClass::Presence);
+}
+
+// --- evaluation: inv-16 constraint block (R8, P3) -----------------------------------
+//
+// A machine the table marks :requires-constraints gates a mutating
+// transition over a resource surface. The block's Presence half runs
+// BEFORE the state clause (without declared bounds the transition is not
+// admissible for evaluation at all — the bundle below observes no
+// M-install state and the refusals still fire); the Enforcement half
+// diffs each entry's declared mechanism against the bundle surface named
+// by :extraction-source (inv-11 semantics).
+
+/// An inv-16 declaration: gates M-install, with the caller's constraint
+/// field (absent when `constraints` is empty).
+fn constraints_decl(constraints: &str) -> String {
+    let field_block = if constraints.is_empty() {
+        ":gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}".to_string()
+    } else {
+        format!(
+            ":gate-set {{:epistemic-class :declarable :evidence-state :declared :value #{{:test-suite}}}}\n     :runtime-constraints {{:epistemic-class :declarable :evidence-state :declared :value {constraints}}}",
+            constraints = constraints,
+        )
+    };
+    format!(
+        "{{:operation {{:kind :deploy :risk-class :high}}
+          :fields {{{field_block}}}
+          :barriers {{:flip {{:kind :locked
+            :preconditions [{{:machine :M-install :state :installed :predicate :non-empty-set :field :gate-set}}]}}}}}}",
+        field_block = field_block,
+    )
+}
+
+/// Well-formed single-entry constraint block (declaring :pre-flip-hook) +
+/// the bundle: `enforced` makes the extraction surface show the declared
+/// mechanism actually enforcing; otherwise it shows a swallowed verdict.
+fn enforced_entry(enforced: bool) -> (String, String) {
+    let observed = if enforced { ":pre-flip-hook" } else { ":post-commit-print" };
+    let constraints = "[{:surface :disk
+           :declared-bound \"reserve-bytes=512MiB\"
+           :extraction-source :constraint-enforcement
+           :enforcement-mechanism :pre-flip-hook
+           :feasibility-check :pinned-healthz-read}]".to_string();
+    let b = bundle(
+        &format!(
+            ":constraint-enforcement {{:evidence-state :known :value {observed} :source \"hooks\" :observed-at \"2026-12-03T11:00:00Z\"}}",
+            observed = observed,
+        ),
+        &format!(":M-install {}", machine_entry(":installed", ":known")),
+    );
+    (constraints, b)
+}
+
+#[test]
+fn inv16_missing_constraint_block_refuses() {
+    // The block is an invariant-level rule, not a shape rule: schema
+    // passes, the dispatch refuses with inv-16's own identity.
+    let d = parse_decl(&constraints_decl(""));
+    validate_declaration(&d, &table()).expect("schema passes — the block is checked at dispatch");
+    let r = expect_refuse(check(&constraints_decl(""), &good_bundle()), "constraint block absent");
+    assert_eq!(r.invariant_id, "inv-16");
+    assert_eq!(r.predicate_class, PredicateClass::Presence);
+    assert_eq!(r.first_unmet_machine.as_ref().map(|s| s.name.as_str()), Some("M-install"));
+    assert!(r.detail.contains("runtime-constraints"), "{}", r.detail);
+    assert!(r.detail.contains("unbounded"), "{}", r.detail);
+}
+
+#[test]
+fn inv16_empty_constraint_set_refuses_unbounded() {
+    // empty set ≠ unbounded: a declared-but-empty constraint set is the
+    // unbounded claim and refuses fail-closed.
+    let r = expect_refuse(check(&constraints_decl("[]"), &good_bundle()), "empty constraint set");
+    assert_eq!(r.invariant_id, "inv-16");
+    assert_eq!(r.predicate_class, PredicateClass::Presence);
+    assert!(r.detail.contains("EMPTY"), "{}", r.detail);
+}
+
+#[test]
+fn inv16_entry_missing_enforcement_mechanism_refuses() {
+    // enforcement mandatory: a bound without a mechanism is a promise.
+    let constraints = "[{:surface :disk :declared-bound \"reserve-bytes=512MiB\" :extraction-source :constraint-enforcement :feasibility-check :pinned-healthz-read}]";
+    let r = expect_refuse(check(&constraints_decl(constraints), &good_bundle()), "mechanism-less bound");
+    assert_eq!(r.invariant_id, "inv-16");
+    assert_eq!(r.predicate_class, PredicateClass::Presence);
+    assert!(r.detail.contains("enforcement-mechanism"), "{}", r.detail);
+}
+
+#[test]
+fn inv16_declared_but_unenforced_constraint_refuses() {
+    // inv-11 semantics: the bound's declared mechanism must be what the
+    // bundle shows actually enforcing — a print is not a gate.
+    let (constraints, b) = enforced_entry(false);
+    let r = expect_refuse(check(&constraints_decl(&constraints), &b), "unenforced constraint");
+    assert_eq!(r.invariant_id, "inv-16");
+    assert_eq!(r.predicate_class, PredicateClass::Enforcement);
+    assert_eq!(r.evidence_state, EvidenceState::Contradicted);
+    assert!(r.detail.contains("unenforced"), "{}", r.detail);
+}
+
+#[test]
+fn inv16_enforced_constraint_proceeds() {
+    let (constraints, b) = enforced_entry(true);
+    expect_proceed(check(&constraints_decl(&constraints), &b), "declared constraint actually enforcing");
+}
+
+#[test]
+fn inv16_enforcement_evidence_unknown_refuses() {
+    // Fail-closed: a constraint whose enforcement evidence is unknown
+    // cannot confirm the bound is real.
+    let (constraints, _) = enforced_entry(true);
+    let b = bundle(
+        ":constraint-enforcement {:evidence-state :unknown :source \"hooks\" :observed-at \"2026-12-03T11:00:00Z\"}",
+        &format!(":M-install {}", machine_entry(":installed", ":known")),
+    );
+    let r = expect_refuse(check(&constraints_decl(&constraints), &b), "unknown enforcement evidence");
+    assert_eq!(r.invariant_id, "inv-16");
+    assert_eq!(r.predicate_class, PredicateClass::Enforcement);
+    assert_eq!(r.evidence_state, EvidenceState::Unknown);
+}
+
+// --- canonical table artifact (P3 derivation keys) -----------------------------------
+
+/// R6 against the canonical table: M-record is :requires-operator — a
+/// declaration gating the record write without operator identity refuses
+/// at the schema (Presence, fail-closed).
+#[test]
+fn canonical_table_record_gate_requires_operator_identity() {
+    let t = validate_table(&read(include_str!("../table.edn")).expect("table.edn parses"))
+        .expect("canonical table validates");
+    let d = parse_decl(
+        "{:operation {:kind :deploy :risk-class :high}
+          :fields {:attempt-id {:epistemic-class :declarable :evidence-state :declared :value \"attempt-x\"}}
+          :barriers {:flip {:kind :locked
+            :preconditions [{:machine :M-record :state :slot-open :predicate :presence :field :attempt-id}]}}}",
+    );
+    let r = validate_declaration(&d, &t)
+        .expect_err("M-record gate without operator identity must refuse (R6)");
+    assert_eq!(r.predicate, PredicateClass::Presence);
+    assert!(r.detail.contains("principal"), "{}", r.detail);
+    assert!(r.detail.contains("R6"), "{}", r.detail);
+}
+
+/// R8 against the canonical table: M-install is :requires-constraints;
+/// the block is deliberately absent — the schema passes (shape is
+/// reasonable), the dispatch refuses with inv-16's own identity.
+#[test]
+fn canonical_table_install_gate_refuses_inv16_at_dispatch() {
+    let t = validate_table(&read(include_str!("../table.edn")).expect("table.edn parses"))
+        .expect("canonical table validates");
+    let d = parse_decl(
+        "{:operation {:kind :deploy :risk-class :high}
+          :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+          :barriers {:flip {:kind :locked
+            :preconditions [{:machine :M-install :state :installed :predicate :non-empty-set :field :gate-set}]}}}",
+    );
+    validate_declaration(&d, &t)
+        .expect("the constraint block is an invariant-level rule — schema passes");
+    let r = expect_refuse(evaluate(&d, &t, &read(&good_bundle()).unwrap()), "canonical M-install gate");
+    assert_eq!(r.invariant_id, "inv-16");
 }
 
 // --- verdict shapes (§Core verdict contract, exact EDN) -------------------------------

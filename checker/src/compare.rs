@@ -53,10 +53,36 @@
 //!   declared default (default-safety contract), without one it refuses.
 //! - `:authorization` + `:principal` + `:session-kind` → inv-10: both must
 //!   resolve to non-empty identifier values.
+//! - `:consistency` + `:relation :mutually-exclusive` → inv-15 (R2): the
+//!   relation IS the secret-free shape — secret material and the published
+//!   artifact/record never co-occur — so its violations carry inv-15, not
+//!   the shape-derived inv-5/inv-6. `:equal`/`:superset-of`/`:unique` keep
+//!   the shape-based inv-5/inv-6 labels.
 //! - `:presence` + `:field` → resolves the field; on `:M-record` it is
 //!   inv-8: the attempt id must not already sit in the `:record-registry`
 //!   bundle surface (one record per ATTEMPT; slot arbitration across
 //!   concurrent attempts stays host/harness responsibility).
+//! - machines the table marks `:requires-constraints` (R8, P3) → inv-16:
+//!   the transition mutates a resource surface, so its precondition first
+//!   requires the declared runtime-constraint block (`:runtime-constraints`
+//!   field: non-empty collection of entries, each carrying {surface,
+//!   declared-bound, extraction-source, enforcement-mechanism,
+//!   feasibility-check} — enforcement mandatory, empty set ≠ unbounded,
+//!   Presence) and then diffs each entry's declared mechanism against the
+//!   bundle surface named by `:extraction-source` (declared-but-unenforced
+//!   is a finding, inv-11 semantics, Enforcement).
+//!
+//! # inv-15 payload scan (R2, P3)
+//!
+//! After the declared barriers hold, every declared field value and every
+//! extracted surface value (artifact and record capture alike) is scanned
+//! for secret-shaped material (gitleaks-class: credential-assignment and
+//! embedded-token string shapes, secret-naming keyword/symbol vocabulary).
+//! A hit refuses inv-15 even though every barrier would let the attempt
+//! through — refusal before mutation dominates the barrier order. The
+//! refusal names the matched PATTERN, never the payload value: a refusal
+//! line that printed the secret would leak it into the record stream
+//! inv-15 exists to guard.
 //!
 //! # Barrier evaluation (§Barrier evaluation)
 //!
@@ -138,7 +164,7 @@ pub fn check_comparisons(
 
 fn check_all(
     declaration: &Value,
-    _table: &MachineTable,
+    table: &MachineTable,
     bundle: &Value,
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
@@ -170,9 +196,14 @@ fn check_all(
         check_join_shapes(barrier_kind.as_str(), &barrier_name, pre, origin_declared(barrier), record)?;
 
         for (i, p) in pre.iter().enumerate() {
-            eval_precondition(declaration, bundle, barrier_kind.as_str(), kind.as_str(), &barrier_name, i, p, record)?;
+            eval_precondition(declaration, bundle, table, barrier_kind.as_str(), kind.as_str(), &barrier_name, i, p, record)?;
         }
     }
+
+    // inv-15 (R2, P3): the payload scan runs after the declared barriers
+    // hold — the ordered barriers decide which machine a refusal names, and
+    // a payload that is secret-shaped then still refuses the attempt.
+    check_secret_free(declaration, bundle, record)?;
     Ok(())
 }
 
@@ -329,11 +360,15 @@ fn check_join_shapes(barrier_kind: &str, barrier_name: &str, pre: &[Value], orig
 /// One precondition: the `:state` clause first (it decides which machine a
 /// refusal names), then the predicate. `:bootstrap` post-live gating is
 /// checked before the state clause so inv-9 attributes to the kind rule,
-/// not to a state observation.
+/// not to a state observation. For machines the table marks
+/// `:requires-constraints`, the inv-16 constraint block runs before the
+/// state clause: without its declared bounds the transition is not
+/// admissible for evaluation at all (fail-closed, empty set ≠ unbounded).
 #[allow(clippy::too_many_arguments)] // internal dispatch; every arg is load-bearing
 fn eval_precondition(
     declaration: &Value,
     bundle: &Value,
+    table: &MachineTable,
     barrier_kind: &str,
     op_kind: &str,
     barrier: &str,
@@ -365,6 +400,19 @@ fn eval_precondition(
                 ));
             }
         }
+    }
+
+    // inv-16 (R8, P3): a mutating transition over a resource surface — a
+    // machine the table marks :requires-constraints — carries its declared
+    // constraint block; missing/empty/malformed is Presence, a declared
+    // mechanism the bundle does not show enforcing is the Enforcement
+    // finding (inv-11 semantics).
+    if machine
+        .as_ref()
+        .and_then(|m| table.machines.get(m))
+        .is_some_and(|def| def.requires_constraints)
+    {
+        eval_constraints(declaration, bundle, &machine_name, barrier, i, p, record)?;
     }
 
     // The :state clause (lock-held / co-participant readiness).
@@ -539,7 +587,7 @@ fn eval_non_empty_set(
     };
     if empty {
         Err(refuse(machine_sym.clone(),
-            "schema",
+            "inv-13",
             PredicateClass::NonEmptiness,
             EvidenceState::Declared,
             format!(
@@ -551,6 +599,268 @@ fn eval_non_empty_set(
         ))
     } else {
         Ok(())
+    }
+}
+
+/// inv-16 (R8, P3): the declared runtime-constraint block for a mutating
+/// transition over a resource surface (a machine the table marks
+/// `:requires-constraints`). Presence half: the `:runtime-constraints`
+/// field must exist and be a non-empty collection of well-formed entries —
+/// the empty set is the unbounded claim, not a free pass — and every entry
+/// carries the five-field probe group with the enforcement mechanism
+/// mandatory (a bound without one is a promise). Enforcement half (inv-11
+/// semantics): each entry's declared mechanism must be what the bundle
+/// shows actually enforcing on the entry's `:extraction-source` surface —
+/// declared-but-unenforced is a finding.
+#[allow(clippy::too_many_arguments)] // internal dispatch; every arg is load-bearing
+fn eval_constraints(
+    declaration: &Value,
+    bundle: &Value,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    const INV: &str = "inv-16";
+    const PROBE_FIELDS: [&str; 5] = [
+        "surface",
+        "declared-bound",
+        "extraction-source",
+        "enforcement-mechanism",
+        "feasibility-check",
+    ];
+    let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
+    let block = resolve_declared(declaration, "runtime-constraints").ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            INV,
+            PredicateClass::Presence,
+            EvidenceState::Declared,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — no declared runtime-constraint block (no :runtime-constraints field): a mutating transition over a resource surface without declared bounds refuses — empty set ≠ unbounded (R8)",
+                INV, machine, barrier, i
+            ),
+            origin_declared(p),
+            record,
+        )
+    })?;
+    let entries = collection_items(block).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            INV,
+            PredicateClass::Presence,
+            EvidenceState::Declared,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — :runtime-constraints must be a collection of constraint entries, got {} (fail-closed)",
+                INV, machine, barrier, i, short(block)
+            ),
+            origin_declared(block),
+            record,
+        )
+    })?;
+    if entries.is_empty() {
+        return Err(refuse(machine_sym.clone(),
+            INV,
+            PredicateClass::Presence,
+            EvidenceState::Declared,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — the declared runtime-constraint set is EMPTY: the empty set is the unbounded claim, not a free pass (fail-closed, R8)",
+                INV, machine, barrier, i
+            ),
+            origin_declared(block),
+            record,
+        ));
+    }
+    for (n, entry) in entries.iter().enumerate() {
+        let entry_map = entry.as_map();
+        let Some(_) = entry_map else {
+            return Err(refuse(machine_sym.clone(),
+                INV,
+                PredicateClass::Presence,
+                EvidenceState::Declared,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — constraint entry {} is not a map, got {} (fail-closed)",
+                    INV, machine, barrier, i, n, short(entry)
+                ),
+                origin_declared(entry),
+                record,
+            ));
+        };
+        let surface_name = entry.get("surface").map(sym_name).unwrap_or_else(|| "?".into());
+        for key in PROBE_FIELDS {
+            let present = entry
+                .get(key)
+                .is_some_and(|v| !matches!(v.kind, ValueKind::Nil));
+            if !present {
+                return Err(refuse(machine_sym.clone(),
+                    INV,
+                    PredicateClass::Presence,
+                    EvidenceState::Declared,
+                    format!(
+                        "{} (machine {}): barrier {} precondition {} — constraint entry {} (surface {}) is missing :{} — the probe field group is {{surface, declared-bound, extraction-source, enforcement-mechanism, feasibility-check}}; enforcement is mandatory: a bound without a mechanism is a promise (R8)",
+                        INV, machine, barrier, i, n, surface_name, key
+                    ),
+                    origin_declared(entry),
+                    record,
+                ));
+            }
+        }
+        // Enforcement half (inv-11 semantics): the declared mechanism must
+        // be what actually enforces on the extraction-source surface.
+        let mechanism = entry.get("enforcement-mechanism").cloned().unwrap_or_else(Value::Nil);
+        let surface = entry.get("extraction-source").map(sym_name).unwrap_or_default();
+        let extracted_v = bundle.get("extracted").unwrap_or(bundle);
+        let surface_entry = bundle.get("extracted").and_then(|e| lookup(e, &surface)).ok_or_else(|| {
+            refuse(machine_sym.clone(),
+                INV,
+                PredicateClass::Enforcement,
+                EvidenceState::Unknown,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — constraint enforcement surface {:?} absent from bundle; cannot confirm the declared mechanism enforces (fail-closed)",
+                    INV, machine, barrier, i, surface
+                ),
+                origin_extracted(extracted_v),
+                record,
+            )
+        })?;
+        match surface_entry.get("evidence-state").map(sym_name).as_deref() {
+            Some("known") => {}
+            Some(other) => {
+                return Err(refuse(machine_sym.clone(),
+                    INV,
+                    PredicateClass::Enforcement,
+                    if other == "stale" { EvidenceState::Stale } else { EvidenceState::Unknown },
+                    format!(
+                        "{} (machine {}): barrier {} precondition {} — constraint enforcement surface {:?} evidence is :{} (fail-closed)",
+                        INV, machine, barrier, i, surface, other
+                    ),
+                    origin_extracted(surface_entry),
+                    record,
+                ))
+            }
+            None => {
+                return Err(refuse(machine_sym.clone(),
+                    "schema",
+                    PredicateClass::Presence,
+                    EvidenceState::Unknown,
+                    format!(
+                        "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                        barrier, i, surface
+                    ),
+                    origin_extracted(surface_entry),
+                    record,
+                ))
+            }
+        }
+        let extracted_value = surface_entry.get("value").cloned().unwrap_or_else(Value::Nil);
+        if mechanism != extracted_value {
+            return Err(refuse(machine_sym.clone(),
+                INV,
+                PredicateClass::Enforcement,
+                EvidenceState::Contradicted,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — declared-but-unenforced constraint on surface {:?}: declared {} != extracted {} (a bound nobody enforces is a promise — inv-11 semantics)",
+                    INV, machine, barrier, i, surface, short(&mechanism), short(&extracted_value)
+                ),
+                origin_declared(&mechanism),
+                record,
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// inv-15 (R2, P3): the payload scan — every declared field value and every
+/// extracted surface value (artifact and record capture alike) is checked
+/// for secret-shaped material. The refusal names the matched PATTERN, never
+/// the payload value: a refusal line that printed the secret would leak it
+/// into the record stream inv-15 exists to guard.
+fn check_secret_free(
+    declaration: &Value,
+    bundle: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    if let Some(fields) = declaration.get("fields").and_then(|f| f.as_map()) {
+        for (name, spec) in fields {
+            let Some(value) = spec.get("value") else { continue };
+            if let Some(pattern) = secret_shaped(value) {
+                return Err(refuse(None,
+                    "inv-15",
+                    PredicateClass::Consistency,
+                    EvidenceState::Declared,
+                    format!(
+                        "inv-15: secret-shaped material (matches {:?}) in declared field :{} — artifact and record payload is secret-free at the preflight barrier (R2)",
+                        pattern,
+                        sym_name(name)
+                    ),
+                    origin_declared(value),
+                    record,
+                ));
+            }
+        }
+    }
+    let nil = Value::Nil();
+    let extracted = bundle.get("extracted").unwrap_or(&nil);
+    if let Some(surfaces) = extracted.as_map() {
+        for (name, entry) in surfaces {
+            let Some(value) = entry.get("value") else { continue };
+            if let Some(pattern) = secret_shaped(value) {
+                return Err(refuse(None,
+                    "inv-15",
+                    PredicateClass::Consistency,
+                    EvidenceState::Extracted,
+                    format!(
+                        "inv-15: secret-shaped material (matches {:?}) in extracted surface :{} — artifact and record payload is secret-free at the preflight barrier (R2)",
+                        pattern,
+                        sym_name(name)
+                    ),
+                    origin_extracted(value),
+                    record,
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Secret-shape patterns over string payloads: credential assignments,
+/// embedded token prefixes, PEM blocks. Deliberately shallow — a shape
+/// check, not a scanner product. False positives are cheap (a refusal is a
+/// record; nothing mutated); false negatives are permanent (inv-5/inv-8:
+/// the artifact carries what it was built against and M-record is
+/// append-only). Matched case-insensitively.
+const SECRET_PAYLOAD_PATTERNS: &[&str] = &[
+    "password=", "passwd=", "pwd=", "secret=", "secret_key", "secretkey",
+    "api_key", "api-key", "apikey", "access_key", "access-key", "auth_token",
+    "bearer ", "akia", "-----begin", "ghp_", "github_pat_",
+    "xoxb-", "xoxp-", "xoxa-", "sk_live_", "sk-ant-", "sk-proj-",
+];
+
+/// Secret-shape patterns over keyword/symbol NAMES naming secret material.
+/// The credential MACHINE vocabulary (:M-credential, :credential-liveness)
+/// is deliberately absent — the machine table owns it; the scan targets
+/// payload-shape names only.
+const SECRET_NAME_PATTERNS: &[&str] = &[
+    "secret", "password", "passwd", "api_key", "api-key", "apikey",
+    "private_key", "private-key", "access_key", "access-key", "auth_token",
+];
+
+/// The first secret-shape pattern a value (recursively: collection items
+/// and payload map keys) matches, if any.
+fn secret_shaped(v: &Value) -> Option<&'static str> {
+    match &v.kind {
+        ValueKind::Str(s) => {
+            let lower = s.to_lowercase();
+            SECRET_PAYLOAD_PATTERNS.iter().find(|p| lower.contains(**p)).copied()
+        }
+        ValueKind::Keyword(s) | ValueKind::Symbol(s) => {
+            let lower = s.name.to_lowercase();
+            SECRET_NAME_PATTERNS.iter().find(|p| lower.contains(**p)).copied()
+        }
+        ValueKind::Map(m) => m.iter().find_map(|(k, val)| secret_shaped(k).or_else(|| secret_shaped(val))),
+        ValueKind::Set(s) => s.iter().find_map(secret_shaped),
+        ValueKind::Vector(items) => items.iter().find_map(secret_shaped),
+        ValueKind::Tagged { value, .. } => secret_shaped(value),
+        _ => None,
     }
 }
 
@@ -692,12 +1002,12 @@ fn eval_consistency(
                     Ok(())
                 } else {
                     Err(refuse(machine_sym.clone(),
-                        invariant(declared),
+                        "inv-15",
                         PredicateClass::Consistency,
                         EvidenceState::Contradicted,
                         format!(
-                            "{} (machine {}): barrier {} precondition {} — :mutually-exclusive violated, shared entries {}",
-                            invariant(declared), machine, barrier, i, overlap.join(", ")
+                            "inv-15 (machine {}): barrier {} precondition {} — :mutually-exclusive violated, shared entries {} (R2: secret material and the published payload never co-occur)",
+                            machine, barrier, i, overlap.join(", ")
                         ),
                         origin_declared(declared),
                         record,
@@ -707,12 +1017,12 @@ fn eval_consistency(
             _ => {
                 if declared == extracted_value {
                     Err(refuse(machine_sym.clone(),
-                        invariant(declared),
+                        "inv-15",
                         PredicateClass::Consistency,
                         EvidenceState::Contradicted,
                         format!(
-                            "{} (machine {}): barrier {} precondition {} — :mutually-exclusive violated: both sides are {}",
-                            invariant(declared), machine, barrier, i, short(declared)
+                            "inv-15 (machine {}): barrier {} precondition {} — :mutually-exclusive violated: both sides are {} (R2: secret material and the published payload never co-occur)",
+                            machine, barrier, i, short(declared)
                         ),
                         origin_declared(declared),
                         record,
@@ -1508,6 +1818,8 @@ fn sym_name(v: &Value) -> String {
 /// inv-5 for str/digest-valued comparisons, inv-6 for collection-valued
 /// (Set/Vector, and Map — a config-digests map vs the installed set is
 /// declaration==extraction coverage, P2/E1) — see module doc.
+/// `:mutually-exclusive` never routes through here: the relation IS the R2
+/// secret-free shape, so its violations carry inv-15 directly.
 fn invariant(declared: &Value) -> &'static str {
     match &declared.kind {
         ValueKind::Set(_) | ValueKind::Vector(_) | ValueKind::Map(_) => "inv-6",

@@ -540,8 +540,8 @@ fn relation_on_non_consistency_refused() {
 // | 12   | Verification         | (unlockable-join re-verify is comparison)               | comparison P2; R7 pin P3 |
 // | 13   | Non-emptiness        | non_empty_set_{normative_shape_passes,unknown_machine_refused}, precondition_state_non_symbol_refused (below) | schema-green; comparison P1 |
 // | 14   | Freshness            | stale_after_{on_non_freshness_refused,on_freshness_passes} | schema-green; creds-at-use P2 |
-// | 15   | Consistency          | secret_free_mutually_exclusive_passes (below)           | declared-witnessless; comparison P1 |
-// | 16   | Presence+Enforcement | (R8 probe absorption)                                   | P3 per phase table |
+// | 15   | Consistency          | secret_free_mutually_exclusive_passes (below); inv-15 scan + mutual-exclusivity attribution at compare (compare_red_first.rs) + end-to-end (host_free_harness.rs) | absorbed P3 (2026-12-03, R2) |
+// | 16   | Presence+Enforcement | r7/r8 pairs below (schema flag + R7 pin); inv-16 constraint block at dispatch (barrier_red_first.rs) + end-to-end (host_free_harness.rs) | absorbed P3 (2026-12-03, R8) |
 
 /// inv-10 (R6 pin): authorization is an identifier — a precondition naming
 /// :principal and :session-kind is a shape the checker can reason about.
@@ -838,6 +838,191 @@ fn misplaced_principal_on_non_authorization_refused() {
     let d = rewrite_preconditions(base_declaration(), pre);
     let refusal = validate_declaration(&d, &table).expect_err("misplaced :principal must refuse");
     assert!(refusal.detail.contains("principal"), "{}", refusal.detail);
+}
+
+// ---- P3 (campanas-lpl): survey survivors as required fields -----------------
+//
+// Binary bar: absorbed = required field(s) added with no new machine kind.
+// R6 and R7 land as schema-level required-field rules; R8's constraint
+// block is required at compare dispatch (its invariant identity lives
+// there) — see barrier_red_first.rs. The derivation is owned by the
+// machine table: :requires-operator / :requires-constraints flags, exact
+// true when present (the C6 discipline).
+
+/// R6 derivation flag parsing: exact true or refuse (C6 discipline).
+#[test]
+fn r6_requires_operator_flag_must_be_exactly_true() {
+    let bad = rewrite_machine(
+        base_table(),
+        "M-record",
+        map(vec![
+            (k("kind"), k("admission")),
+            (k("outcomes"), set(vec![k("slot-open")])),
+            (k("requires-operator"), Value::Str("yes".into())),
+        ]),
+    );
+    let err = validate_table(&bad).expect_err("non-boolean :requires-operator must refuse");
+    assert!(err.detail.contains("requires-operator"), "{}", err.detail);
+
+    let bad8 = rewrite_machine(
+        base_table(),
+        "M-install",
+        map(vec![
+            (k("kind"), k("admission")),
+            (k("outcomes"), set(vec![k("installed")])),
+            (k("requires-constraints"), Value::Bool(false)),
+        ]),
+    );
+    let err = validate_table(&bad8).expect_err("non-true :requires-constraints must refuse");
+    assert!(err.detail.contains("requires-constraints"), "{}", err.detail);
+}
+
+fn record_machine() -> Value {
+    map(vec![
+        (k("kind"), k("admission")),
+        (k("outcomes"), set(vec![k("slot-open"), k("appended")])),
+        (k("requires-operator"), Value::Bool(true)),
+    ])
+}
+
+fn record_gate_declaration() -> Value {
+    rewrite_preconditions(
+        base_declaration(),
+        vec![map(vec![
+            (k("machine"), k("M-record")),
+            (k("state"), k("slot-open")),
+            (k("predicate"), k("presence")),
+            (k("field"), k("gate-set")),
+        ])],
+    )
+}
+
+/// R6 refuse fixture: gating a :requires-operator machine writes the
+/// attempt's record — without operator identity the record carries nobody,
+/// which is exactly the attribution gap R6 closes (fail-closed Presence).
+#[test]
+fn r6_record_gate_without_operator_identity_refused() {
+    let table = validate_table(&rewrite_machine(base_table(), "M-record", record_machine()))
+        .expect("table validates");
+    let refusal = validate_declaration(&record_gate_declaration(), &table)
+        .expect_err("record gate without :principal must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("principal"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("R6"), "{}", refusal.detail);
+}
+
+/// R6: identity is principal + session kind — half an identifier refuses.
+#[test]
+fn r6_record_gate_without_session_kind_refused() {
+    let table = validate_table(&rewrite_machine(base_table(), "M-record", record_machine()))
+        .expect("table validates");
+    let d = rewrite_field(
+        record_gate_declaration(),
+        "principal",
+        map(vec![
+            (k("epistemic-class"), k("decided")),
+            (k("evidence-state"), k("declared")),
+            (k("value"), Value::Str("op-sasha".into())),
+        ]),
+    );
+    let refusal = validate_declaration(&d, &table)
+        .expect_err("record gate without :session-kind must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("session-kind"), "{}", refusal.detail);
+}
+
+/// R6 pass fixture: both identifier fields declared — the record carries
+/// who ran it.
+#[test]
+fn r6_record_gate_with_operator_identity_validates() {
+    let table = validate_table(&rewrite_machine(base_table(), "M-record", record_machine()))
+        .expect("table validates");
+    let d = rewrite_field(
+        rewrite_field(
+            record_gate_declaration(),
+            "principal",
+            map(vec![
+                (k("epistemic-class"), k("decided")),
+                (k("evidence-state"), k("declared")),
+                (k("value"), Value::Str("op-sasha".into())),
+            ]),
+        ),
+        "session-kind",
+        map(vec![
+            (k("epistemic-class"), k("decided")),
+            (k("evidence-state"), k("declared")),
+            (k("value"), k("interactive")),
+        ]),
+    );
+    validate_declaration(&d, &table).expect("operator identity fields satisfy R6");
+}
+
+/// R7 refuse fixture: the operation names its flip tool but pins nothing —
+/// a flip by a tool unbound to the artifact is the declared-vs-actual gap
+/// R7 closes (fail-closed Presence).
+#[test]
+fn r7_flip_tool_without_pin_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let d = rewrite_operation(base_declaration(), k("flip-tool"), k("release-flip"));
+    let refusal = validate_declaration(&d, &table).expect_err(":flip-tool without :flip-tool-pin must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("flip-tool-pin"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("R7"), "{}", refusal.detail);
+}
+
+fn flip_tool_declaration() -> Value {
+    rewrite_operation(base_declaration(), k("flip-tool"), k("release-flip"))
+}
+
+fn flip_tool_pin_pin(keys: Vec<(&str, Value)>) -> Value {
+    let mut entries = vec![
+        (k("epistemic-class"), k("declarable")),
+        (k("evidence-state"), k("declared")),
+    ];
+    entries.push((k("value"), map(keys.into_iter().map(|(n, v)| (k(n), v)).collect())));
+    map(entries)
+}
+
+/// R7: a pin without the digest is a wish, not a pin — each of the three
+/// pin fields is required.
+#[test]
+fn r7_pin_missing_digest_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let d = rewrite_field(
+        flip_tool_declaration(),
+        "flip-tool-pin",
+        flip_tool_pin_pin(vec![
+            ("tool", Value::Str("release_flip.sh".into())),
+            ("version", Value::Str("3.1.4".into())),
+        ]),
+    );
+    let refusal = validate_declaration(&d, &table).expect_err("pin without :digest must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("digest"), "{}", refusal.detail);
+}
+
+/// R7 pass fixture: tool + version + digest all pinned.
+#[test]
+fn r7_complete_pin_validates() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let d = rewrite_field(
+        flip_tool_declaration(),
+        "flip-tool-pin",
+        flip_tool_pin_pin(vec![
+            ("tool", Value::Str("release_flip.sh".into())),
+            ("version", Value::Str("3.1.4".into())),
+            ("digest", Value::Str("sha256:flip".into())),
+        ]),
+    );
+    validate_declaration(&d, &table).expect("a complete pin satisfies R7");
+}
+
+/// R7: an operation that names no flip tool needs no pin — the requirement
+/// is derived from the declared need, never universal.
+#[test]
+fn r7_no_flip_tool_needs_no_pin() {
+    let table = validate_table(&base_table()).expect("table validates");
+    validate_declaration(&base_declaration(), &table).expect("unnamed tool requires no pin");
 }
 
 // ---- v0.2 helpers ----
