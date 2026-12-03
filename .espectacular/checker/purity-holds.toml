@@ -1,0 +1,9 @@
+id = "purity-holds"
+description = "Rust suite: the checker's validate_* surface is pure — verdicts derive only from the declaration, table and bundle passed in; no host, env or clock access on any path."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.13.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml"

@@ -2,8 +2,8 @@ plugins = []
 
 [project]
 name = "campanas"
-version = "2026.11.17"
+version = "2026.12.1"
 description = ""
-tool_commit = "f1a3181"
+tool_commit = "23db9e9"
 
 [llm]

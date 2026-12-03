@@ -1,0 +1,31 @@
+# pretender — code-quality gate (census A2's class: scope must travel with
+# the report). Config mirrors vandelay's; the test role carries wide bounds
+# because the checker's fixtures are Value-tree builders that assert via
+# validate_* Results and unwrap() — the scripted-language counters
+# (min_assertions/mock_count) false-refuse on that idiom, and a gate that
+# falsely refuses is the B6-symmetric defect. App code keeps the defaults.
+[pretender]
+advisory_until = "2026-12-11"
+mode = "tiered"
+languages = ["auto"]
+exclude = ["target/**", "vendor/**", "node_modules/**"]
+
+[roles.test]
+paths = ["checker/tests/**", "tests/**", "**/*_test.*"]
+
+[thresholds]
+cyclomatic_max = 10
+cognitive_max = 15
+function_lines_max = 30
+file_lines_max = 400
+nesting_max = 3
+params_max = 4
+abc_max = 30
+
+[thresholds.test]
+function_lines_max = 80
+params_max = 4
+min_assertions = 0
+unwrap_max = 200
+mock_count_max = 200
+lazy_cluster_min = 50

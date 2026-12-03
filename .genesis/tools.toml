@@ -1,3 +1,10 @@
+[tools.espectacular]
+description = "Spec-test correspondence enforcer"
+
+[tools.espectacular.detector]
+type = "directory"
+path = ".espectacular"
+
 [tools.wai]
 description = "Workflow manager for AI-assisted development"
 
