@@ -424,6 +424,7 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
     validate_authorization(name, i, p, class)?;
     validate_evidence_params(name, i, p, class)?;
     validate_state_shape(name, i, p)?;
+    validate_companions(name, i, p, class)?;
     // reference keys, when present, must be field references (keywords)
     // P1 (deferred, 2nd RO5U pass): reference keys are not yet checked to
     // exist in :fields — a typo'd reference passes schema today and is
@@ -437,6 +438,54 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
                 )));
             }
         }
+    }
+    Ok(())
+}
+
+/// Required companions per class (design §Normative data shape): a
+/// :non-empty-set checks a named set (:field); a :verification names the
+/// evidence (:field) and its failure condition (:not). Absent companions
+/// are Presences — the precondition is not a shape the checker can reason
+/// about, so it refuses before any P1 comparison could silently pass.
+fn validate_companions(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
+    match class {
+        PredicateClass::NonEmptiness => {
+            if p.get("field").is_none() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :non-empty-set requires :field (the set it checks)",
+                    name, i
+                )));
+            }
+        }
+        PredicateClass::Verification => {
+            if p.get("field").is_none() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :verification requires :field (the evidence it judges)",
+                    name, i
+                )));
+            }
+            if p.get("not").is_none() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :verification requires :not (its failure condition)",
+                    name, i
+                )));
+            }
+        }
+        PredicateClass::Consistency => {
+            if p.get("declared").is_none() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :consistency requires :declared (the declared side of the comparison)",
+                    name, i
+                )));
+            }
+            if p.get("extracted").is_none() {
+                return Err(Refusal::presence(format!(
+                    "barrier {} precondition {}: :consistency requires :extracted (the extracted side of the comparison)",
+                    name, i
+                )));
+            }
+        }
+        _ => {}
     }
     Ok(())
 }

@@ -632,6 +632,94 @@ fn verification_non_keyword_not_refused() {
     assert!(refusal.detail.contains("not"), "{}", refusal.detail);
 }
 
+/// inv-13 refuse variant (companion presence): a :non-empty-set checks a
+/// set — without :field there is nothing it can be non-empty over, and no
+/// comparison the checker can run later.
+#[test]
+fn non_empty_set_missing_field_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("state"), k("green")),
+        (k("predicate"), k("non-empty-set")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("fieldless non-empty-set must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("non-empty-set"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("field"), "{}", refusal.detail);
+}
+
+/// inv-7 refuse variant (companion presence): a verification without :field
+/// names no evidence to judge — fail-closed at the schema.
+#[test]
+fn verification_missing_field_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("verification")),
+        (k("not"), k("stale")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("fieldless verification must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("verification"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("field"), "{}", refusal.detail);
+}
+
+/// inv-7 refuse variant (companion presence): a verification without :not
+/// has no failure condition — it can never refuse, which is failure-open.
+#[test]
+fn verification_missing_not_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-gate")),
+        (k("predicate"), k("verification")),
+        (k("field"), k("drill-evidence")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err(":not-less verification must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("verification"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("not"), "{}", refusal.detail);
+}
+
+/// Required-companion triple, third rule: a :consistency compares a
+/// declared record against an extracted one — without :declared there is
+/// nothing on the declaration side to compare.
+#[test]
+fn consistency_missing_declared_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-config")),
+        (k("predicate"), k("consistency")),
+        (k("extracted"), k("live-install-table")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("declared-less consistency must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("consistency"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("declared"), "{}", refusal.detail);
+}
+
+/// inv-… refuse variant (companion presence): a :consistency without
+/// :extracted names no live side to compare against — silently absent, it
+/// could never refuse at comparison time.
+#[test]
+fn consistency_missing_extracted_refused() {
+    let table = validate_table(&base_table()).expect("table validates");
+    let pre = vec![map(vec![
+        (k("machine"), k("M-config")),
+        (k("predicate"), k("consistency")),
+        (k("declared"), k("install-digest")),
+    ])];
+    let d = rewrite_preconditions(base_declaration(), pre);
+    let refusal = validate_declaration(&d, &table).expect_err("extracted-less consistency must refuse");
+    assert_eq!(refusal.predicate, PredicateClass::Presence);
+    assert!(refusal.detail.contains("consistency"), "{}", refusal.detail);
+    assert!(refusal.detail.contains("extracted"), "{}", refusal.detail);
+}
+
 /// inv-13 pass fixture: the normative M-gate precondition — non-empty-set
 /// over a named field with the machine's declared state.
 #[test]
