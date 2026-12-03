@@ -1,7 +1,10 @@
 # Machine table + barrier DSL — design draft v0.2 (campanas-51x)
 
-Status: draft v0.1, 2026-12-01 — rule-of-5 fixes applied; format and
+Status: draft v0.2, 2026-12-01 — rule-of-5 fixes applied; format and
 language pinned same day (EDN-as-data, Rust + external reader).
+Specification-review pass applied 2026-12-02: e2e gaps closed (§CLI
+contract, §Adoption pipeline, time-as-data pinned), verdict–record
+symmetry fixed, normative example aligned to the fixture convention.
 Written with the design-practice method
 (describe → diagnose → delimit → direction → design); phases 1–3 are
 distillations of already-landed evidence, not new research. Phase 5 test
@@ -70,8 +73,10 @@ the R2/R6/R7/R8 survey survivors cannot be folded into v0.2
    barriers + a measured false-refusal rate (v0.1 roadmap 2); a
    barrier that refuses without cause is a defect symmetric to B6
    (v0.1 census: gate ran-but-didn't-enforce).
-7. **Invariant-11 self-extraction** — the checker extracts what it
-   actually enforced and diffs it against what it declared.
+7. **Invariant-11 self-extraction** — the checker diffs declared
+   enforcement against the bundle-extracted enforcement evidence (what
+   actually enforced: hook logs / CI API); it never touches the host
+   (purity holds — extraction is input, not action).
 
 ### Out of scope (deferred, with owners)
 
@@ -108,8 +113,9 @@ references. If a refusal predicate cannot be expressed as data, the
 predicate vocabulary is wrong, not the format.
 
 **Trade-offs accepted:** declarations are data files; the predicate
-*vocabulary* is deliberately shallow and grows only when a probe cannot
-express a refusal predicate as data.
+*vocabulary* is deliberately shallow — the eight-class enum plus the
+`:relation` qualifier is its entire surface — and grows only when a
+probe cannot express a refusal predicate as data.
 
 **Language: Rust (pinned 2026-12-01).** One static binary that the
 justfile/lefthook/harness call; purity by construction (no runtime, no
@@ -130,7 +136,8 @@ The FLIP barrier preconditions, as the reader and checker see them
 {:barriers {:flip
             {:kind :locked                       ;; locked | unlockable
              :preconditions
-             [{:machine :M-gate :state :green :predicate :non-empty-set}
+             [{:machine :M-gate :state :green :predicate :non-empty-set
+              :field :gate-set}
               {:machine :M-config :predicate :consistency
                :declared :install-table-digest
                :extracted :live-install-table}
@@ -140,7 +147,11 @@ The FLIP barrier preconditions, as the reader and checker see them
 
 No expression language: `:predicate` is an enum of the eight refusal
 classes; every other key is a field reference into the declaration or
-the extraction bundle.
+the extraction bundle. Required companions per class: `:non-empty-set`
+carries `:field` (the set it checks — the example above names one);
+`:verification` carries `:field` + `:not`; `:consistency` carries
+`:declared` + `:extracted`. These land as schema presence rules with
+P1 comparison — every fixture already follows this convention.
 
 ### EDN reader — external dependency, subset contract
 
@@ -185,7 +196,8 @@ this repo depends on:
 ### Core verdict contract
 
 ```
-verdict ::= proceed
+verdict ::= proceed {record_event}  ;; inv-8: one record per ATTEMPT —
+                                    ;; green attempts record too
           | refuse {
               first_unmet_machine,   # e.g. "M-gate"
               invariant_id,          # e.g. "inv-6"
@@ -243,6 +255,12 @@ in the same test. The default-safety pair rides the contract itself: a
 required field with unknown evidence and a safe implicit default must
 proceed; the same field behind a failure-open default must refuse.
 
+The proceed path is its own fixture shape: GIVEN a declaration whose
+preconditions all hold against the bundle, WHEN checked, THEN the
+verdict is proceed carrying a record event (inv-8 on the green path)
+and no mutation — one proceed fixture per barrier kind (locked,
+unlockable), plus the default-safety pair.
+
 Concurrency boundary: the checker is pure and never observes concurrent
 attempts — inv-8's checker-side duty is a unique attempt id (Presence);
 slot arbitration across concurrent attempts is host/harness
@@ -298,7 +316,15 @@ D2 rehearsal; false-refusal probes: rollback, idempotent retry).
 :rollback | :rehearsal`. The kind selects the declaration's applicable
 barrier set + required fields (required-set derivation, previously
 P1-deferred, is now kind-keyed; per-machine derivation still lands with
-the checker). M-flip's state vocabulary gains `:never-live →
+the checker). Provisional kind→barrier mapping: `:deploy` → flip
+barrier, standard fields (gate-set, install-digest); `:bootstrap` →
+flip barrier over the `:never-live → :staged-first` path, no
+previous-live preconditions; `:rollback` → restore/verify pair, inv-7
+drill evidence required; `:rehearsal` → rehearsal barrier against a
+non-live target (D2), record event required, no flip. The mapping is
+table data — machine defs may carry `:requires {<kind> [:field ...]}`
+(required-set home) — the table owns derivation, the kind keys it.
+M-flip's state vocabulary gains `:never-live →
 :staged-first` so inv-9 (first deploy first-class) is nameable in
 preconditions. Barrier evaluation semantics per kind stay P2.
 
@@ -311,6 +337,15 @@ becomes mechanical without value comparison. Freshness preconditions
 take `:stale-after <duration>`; deterministic ordering takes an
 `:ordered-by` field reference. Duration strings are ISO-8601; the
 reader contract is unchanged (durations are strings).
+
+**Time-as-data (freshness):** the checker is pure and never reads a
+clock. Extraction fields carry an `observed-at` ISO-8601 timestamp in
+their source-pointer record; `:stale-after` windows and inv-14
+freshness comparisons are computed declared-window vs
+extracted-timestamp, so `evidence-state :stale` is *derived* by the
+checker from data, never asserted by the bundle alone (a bundle cannot
+defeat inv-14 by self-declaring freshness). A freshness-checked field
+whose extraction lacks `observed-at` refuses (Presence — fail-closed).
 
 **C3 — set-relation qualifier** (census F4; consistency was
 equality-only — witnesses E4 never-both, F4/F7 completeness, H4
@@ -360,7 +395,7 @@ marker).
 | P1 | checker core green on inv-5/6/13 (the Consistency/Non-emptiness spine: pure declaration-vs-extraction checks needing no barrier machinery — the minimal green core), on the external reader crate | refuse+pass pairs green; false-refusal zero |
 | P2 | all 14 v0.1 invariants green + barrier evaluation + record events | full fixture table green; first-unmet naming exact |
 | P3 | R2/R6/R7/R8 absorption probes | binary bar — absorbed = required field(s) added with no new machine kind; anything else = refuted (diff → campanas-lpl) |
-| P4 | liveness: barrier ordering acyclic + false-refusal rate measured over an independent corpus (53f adoption trees + separately authored adversarial declarations — the author-labeled fixture corpus alone is circular); self-extraction diff | no cycles; false-refusal rate reported, not asserted |
+| P4 | liveness: barrier ordering acyclic + false-refusal rate measured over an independent corpus (53f adoption trees + separately authored adversarial declarations — the author-labeled fixture corpus alone is circular); self-extraction diff. Acyclicity graph: nodes = machines; edges = declared barrier order (edge A→B when the barrier ordered after A names B's state as a precondition); a cycle is a barrier ordering that gates on its own machine-state downstream | no cycles; false-refusal rate reported, not asserted |
 
 Execution gate: format and language are pinned (EDN-as-data, Rust,
 external reader) — P0's remaining gate is the layout confirmation
@@ -369,10 +404,71 @@ P3 output feeds campanas-lpl; the whole checker is the oracle
 campanas-53f runs against bogart (must pass) and vandelay (must find
 D1/E1/E3).
 
+## CLI contract (the one binary call)
+
+The Direction table's distribution row is a contract, not a slogan:
+
+```
+campanas check [--table <path>] --declaration <path> [--extraction <path>]
+```
+
+- Inputs are three EDN files; the checker reads nothing else (purity by
+  construction — no host access, no env, no clock). `--table` defaults
+  to the canonical artifact `checker/table.edn` (§Adoption pipeline).
+  `--extraction` is optional at P1: an absent bundle means every
+  extracted surface is `unknown`, which refuses via default-safety
+  (fail-closed, not a crash).
+- Exit codes: 0 = proceed; 1 = refuse (including parse errors — the
+  reader contract's "parse error yields a refusal verdict, not a
+  panic"); 2 = usage error (bad flags, missing file — not a verdict).
+- stdout: the verdict as EDN data, exactly the §Core verdict contract
+  shapes — `(proceed {:record-event {...}})` / `(refuse
+  {:first-unmet-machine :M-gate ... :record-event {...}})`.
+- stderr: one human-readable line naming machine, invariant, and
+  file:line (reader span) on refusal.
+- Touchpoints (justfile, lefthook, hqy harness) must propagate the
+  exit code — an invocation that swallows a nonzero exit is the B6
+  anti-pattern in the plumbing and is itself an inv-11 finding at
+  adoption.
+
+## Adoption pipeline (53f: real host → verdict)
+
+The chain this section owns: live box → extraction bundle → checker →
+verdict + record event. The checker's purity means every real-world
+fact enters as bundle data; the extractor is a named deliverable
+(owner: campanas-53f), never an assumption.
+
+- **Canonical table artifact:** `checker/table.edn` — the 17 machines /
+  14 invariants + 2 probes as table data (`validate_table`-clean), the
+  CLI's default `--table`. Lands with the first real-declaration run
+  (P1); fixtures keep inline tables until then (53f red-first already
+  exercises real-shaped tables).
+- **Extractor recipes** — one per extraction surface, each emitting
+  extraction-bundle EDN where every field carries its evidence_state +
+  source pointer + `observed-at` timestamp:
+  - live-install-table / installed-configs (file digests on the host),
+  - live-symlink-target (readlink),
+  - gate/enforcement chain (hook logs, CI API — the inv-11 diff),
+  - drill evidence (restore-drill artifacts, inv-7),
+  - credential liveness (inv-14),
+  - record registry (attempt ids, inv-8).
+  Recipes live in the adopting repo's justfile (bogart, vandelay) and
+  write the bundle to a path the CLI call consumes; checked-in bundles
+  keep adoption runs reproducible.
+- **v0 adoption scope:** bogart needs live-install-table + record
+  registry; vandelay needs live-symlink-target + installed-configs +
+  record registry. Every other surface arrives with its invariant's
+  phase.
+- **Declaration authorship/maintenance:** declarations are data files
+  in the adopting repo, diffable in review. Drift is caught at every
+  check by inv-6 (declaration == extraction) and inv-11 (enforcement
+  diff) — a stale declaration fails its own check instead of validating
+  a fantasy (the E3 class, closed by construction).
+
 ## Open questions (operator)
 
-1. **Repo layout** (the one remaining gate): checker crate at
-   `checker/` in this repo — confirm or override; binding default.
+1. ~~Repo layout~~ **RESOLVED (default bound):** checker crate at
+   `checker/` in this repo — P0 shipped there 2026-12-01.
 2. **bd title drift:** campanas-51x says "11 machines and 10
    invariants" (written pre-industry-census); doc is at 17 machines /
    14 invariants + 2 probes. Title updated with the claim; flag if the
