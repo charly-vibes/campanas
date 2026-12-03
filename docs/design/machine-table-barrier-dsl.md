@@ -395,7 +395,67 @@ marker).
 | P1 | checker core green on inv-5/6/13 (the Consistency/Non-emptiness spine: pure declaration-vs-extraction checks needing no barrier machinery — the minimal green core), on the external reader crate | refuse+pass pairs green; false-refusal zero |
 | P2 | all 14 v0.1 invariants green + barrier evaluation + record events | full fixture table green; first-unmet naming exact |
 | P3 | R2/R6/R7/R8 absorption probes | binary bar — absorbed = required field(s) added with no new machine kind; anything else = refuted (diff → campanas-lpl) |
-| P4 | liveness: barrier ordering acyclic + false-refusal rate measured over an independent corpus (53f adoption trees + separately authored adversarial declarations — the author-labeled fixture corpus alone is circular); self-extraction diff. Acyclicity graph: nodes = machines; edges = declared barrier order (edge A→B when the barrier ordered after A names B's state as a precondition); a cycle is a barrier ordering that gates on its own machine-state downstream | no cycles; false-refusal rate reported, not asserted |
+| P4 | liveness: barrier ordering acyclic + false-refusal rate measured over an independent corpus (53f adoption trees + separately authored adversarial declarations — the author-labeled fixture corpus alone is circular); self-extraction diff. Acyclicity graph: nodes = machines; edges = declared barrier order (edge A→B when the barrier ordered after A names B's state as a precondition); a cycle is a barrier ordering that gates on its own machine-state downstream | no cycles; false-refusal rate reported, not asserted. **Result (2026-12-03, campanas-51x):** 0 cycles across all three tables and all four adoption declarations; false-refusal 0/11 = 0.000, reported — measured numbers and caveats in §P4 results below |
+
+### P4 results (2026-12-03, campanas-51x)
+
+Measured by `checker/src/liveness.rs` +
+`checker/tests/liveness_red_first.rs` (iteration command:
+`cargo test --test liveness_red_first`; the module is pure — the
+adoption trees are read read-only by the test, never by the checker).
+
+**Acyclicity: 0 cycles.** Barriers iterate in EDN map key order (the
+evaluator's order); edges run pairwise from each precondition to every
+machine named later in the same barrier. Cycle-free: canonical
+`checker/table.edn`, bogart's and vandelay's adoption tables, and all
+four adoption declarations (bogart live-release; vandelay
+runbook/deploy/first-deploy). Red-first evidence: the test failed
+pre-implementation with unresolved `campanas_checker::liveness`
+(E0432/E0433), and the cycle assertions stay red unless detection
+actually finds the authored cycles — two authored deadlocks (a
+two-barrier circular wait, gate→flip vs restore→gate; a single barrier
+naming one machine's state twice, A→A) are each found exactly once,
+carrying the declaring barrier and precondition positions as data.
+
+**False-refusal rate: 0/11 = 0.000, reported, not asserted** (the test
+bounds it only to [0,1] and prints it). Corpus: 13 cases. 11
+SHOULD-PROCEED — the bogart live-release and vandelay runbook pairs read
+read-only from disk (both proceed), plus 9 separately authored
+adversarial declarations: one per C1–C6 family (rollback; bounded
+freshness window; `:superset-of` relation; enforcement propagation;
+default-safety record; declared-empty-untouched), the default-safety
+safe-default case (authorization identifiers on unknown evidence with
+complete default records), and the locked (normative four-precondition
+flip) and unlockable (re-verification + pre-declared rollback path)
+proceed shapes — each with its own inline table + bundle. 2 SHOULD-REFUSE
+pairs honored (vandelay first-deploy → inv-11, "a print is not a gate";
+vandelay deploy → inv-6 digest mismatch), excluded from the denominator.
+The measurement caught one corpus-authoring bug before it could
+masquerade as a metric: the first C1 rollback case omitted the bundle's
+M-restore state observation its locked barrier asserts, and the checker
+refused fail-closed (inv-2) — fixed by authoring the bundle honestly,
+not by loosening the checker. **Circularity caveat (declared
+limitation):** the adversarial corpus is authored by the same project
+(and partly the same session) as the checker; its SHOULD-PROCEED labels
+are opinions, not ground truth. The adoption trees are the only
+independent voice; the rate over them alone is 0/2.
+
+**Self-extraction diff (inv-11 adjacent).** Each adoption declaration's
+required evidence — `:extracted` comparison surfaces, bounded `:wait`
+reads, the M-record registry, lock-held state observations — is
+classified by whether its bundle source is repo-local (both sides
+re-derivable offline) or reads the live host. Bogart: 4/4 host-bound —
+the gate report + `/var/lib/bogart/releases.jsonl` behind M-gate's
+state; ssh'd sha256sums of `/etc` configs (the declared half re-derives
+from the shipped tree; the extracted half genuinely needs the box); the
+bounded healthz curl; the sudo cat of the record registry. Its
+checked-in bundle keeps runs reproducible, but the check is only as
+fresh as its extraction — self-extraction cannot substitute for
+re-extraction on a host-bound pipeline. Vandelay's runbook pair: 2/2
+self-extractable — the runbook digest pin and the doc-probe are the same
+repo-local sha256sum, so its inv-5 drift refusal fires without a host
+(which is also why E3 cannot fire honestly today: there is nothing live
+to diverge from).
 
 Execution gate: format and language are pinned (EDN-as-data, Rust,
 external reader) — P0's remaining gate is the layout confirmation
