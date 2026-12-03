@@ -1,16 +1,19 @@
 {
   "schema_version": 1,
-  "adopted_at": "2026-12-03T16:19:02Z",
+  "adopted_at": "2026-12-03T18:50:43Z",
   "finding_ids": [
-    "checker/src/schema.rs::::file_lines",
-    "checker/src/schema.rs::validate_bounds::function_lines_max",
-    "checker/src/schema.rs::validate_default_record::function_lines_max",
-    "checker/src/schema.rs::validate_evidence_params::cognitive_max",
-    "checker/src/schema.rs::validate_evidence_params::cyclomatic_max",
-    "checker/src/schema.rs::validate_evidence_params::function_lines_max",
-    "checker/src/schema.rs::validate_precondition::function_lines_max",
-    "checker/src/schema.rs::validate_table::abc_max",
-    "checker/src/schema.rs::validate_table::function_lines_max",
-    "checker/tests/schema_red.rs::::file_lines"
+    "checker/src/compare.rs::check_comparisons::function_lines_max",
+    "checker/src/compare.rs::check_consistency::function_lines_max",
+    "checker/src/compare.rs::check_consistency::params_max",
+    "checker/src/compare.rs::check_non_empty_set::function_lines_max",
+    "checker/src/compare.rs::check_non_empty_set::params_max",
+    "checker/src/compare.rs::consistency::params_max",
+    "checker/src/read.rs::::mut_ratio",
+    "checker/src/read.rs::map_value::abc_max",
+    "checker/src/read.rs::map_value::function_lines_max",
+    "edn-vibes/src/lib.rs::convert::abc_max",
+    "edn-vibes/src/lib.rs::convert::cognitive_max",
+    "edn-vibes/src/lib.rs::convert::function_lines_max",
+    "edn-vibes/tests/conformance.rs::corpus_conformance::cyclomatic_max"
   ]
 }

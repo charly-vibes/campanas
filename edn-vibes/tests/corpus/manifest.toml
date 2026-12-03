@@ -1,0 +1,243 @@
+[[case]]
+name = "nil"
+file = "nil.edn"
+expect = "pass"
+kind = "nil"
+reason = "nil supported"
+
+[[case]]
+name = "bool_true"
+file = "bool_true.edn"
+expect = "pass"
+kind = "bool"
+reason = "booleans supported"
+
+[[case]]
+name = "bool_false"
+file = "bool_false.edn"
+expect = "pass"
+kind = "bool"
+reason = "booleans supported"
+
+[[case]]
+name = "int_positive"
+file = "int_positive.edn"
+expect = "pass"
+kind = "int"
+reason = "i64 integers supported"
+
+[[case]]
+name = "int_negative"
+file = "int_negative.edn"
+expect = "pass"
+kind = "int"
+reason = "i64 integers supported"
+
+[[case]]
+name = "int_i64_max"
+file = "int_i64_max.edn"
+expect = "pass"
+kind = "int"
+reason = "i64 max boundary supported"
+
+[[case]]
+name = "int_i64_min"
+file = "int_i64_min.edn"
+expect = "pass"
+kind = "int"
+reason = "i64 min boundary supported"
+
+[[case]]
+name = "float"
+file = "float.edn"
+expect = "pass"
+kind = "float"
+reason = "floats supported"
+
+[[case]]
+name = "string"
+file = "string.edn"
+expect = "pass"
+kind = "string"
+reason = "strings supported"
+
+[[case]]
+name = "keyword"
+file = "keyword.edn"
+expect = "pass"
+kind = "keyword"
+reason = "keywords supported"
+
+[[case]]
+name = "symbol"
+file = "symbol.edn"
+expect = "pass"
+kind = "symbol"
+reason = "symbols opaque but supported"
+
+[[case]]
+name = "vector"
+file = "vector.edn"
+expect = "pass"
+kind = "vector"
+reason = "vectors supported"
+
+[[case]]
+name = "map"
+file = "map.edn"
+expect = "pass"
+kind = "map"
+reason = "maps as ordered pairs"
+
+[[case]]
+name = "set"
+file = "set.edn"
+expect = "pass"
+kind = "set"
+reason = "sets supported"
+
+[[case]]
+name = "empty_vector"
+file = "empty_vector.edn"
+expect = "pass"
+kind = "vector"
+reason = "empty collections supported"
+
+[[case]]
+name = "empty_map"
+file = "empty_map.edn"
+expect = "pass"
+kind = "map"
+reason = "empty collections supported"
+
+[[case]]
+name = "empty_set"
+file = "empty_set.edn"
+expect = "pass"
+kind = "set"
+reason = "empty collections supported"
+
+[[case]]
+name = "inst"
+file = "inst.edn"
+expect = "pass"
+kind = "tagged"
+reason = "#inst allowlisted"
+
+[[case]]
+name = "uuid"
+file = "uuid.edn"
+expect = "pass"
+kind = "tagged"
+reason = "#uuid allowlisted"
+
+[[case]]
+name = "comment"
+file = "comment.edn"
+expect = "pass"
+kind = "int"
+reason = "comments are whitespace"
+
+[[case]]
+name = "discard"
+file = "discard.edn"
+expect = "pass"
+kind = "map"
+reason = "discard #_ removes the form"
+
+[[case]]
+name = "nested"
+file = "nested.edn"
+expect = "pass"
+kind = "vector"
+reason = "nested collections supported"
+
+[[case]]
+name = "ratio"
+file = "ratio.edn"
+expect = "refuse"
+reason = "ratios never coerced"
+
+[[case]]
+name = "bigint"
+file = "bigint.edn"
+expect = "refuse"
+reason = "bigint literals unsupported"
+
+[[case]]
+name = "bigdec"
+file = "bigdec.edn"
+expect = "refuse"
+reason = "bigdec literals unsupported"
+
+[[case]]
+name = "inf"
+file = "inf.edn"
+expect = "refuse"
+reason = "##Inf refused"
+
+[[case]]
+name = "neg_inf"
+file = "neg_inf.edn"
+expect = "refuse"
+reason = "##-Inf refused"
+
+[[case]]
+name = "nan"
+file = "nan.edn"
+expect = "refuse"
+reason = "##NaN refused"
+
+[[case]]
+name = "metadata_map"
+file = "metadata_map.edn"
+expect = "refuse"
+reason = "metadata in any form refused"
+
+[[case]]
+name = "metadata_kw"
+file = "metadata_kw.edn"
+expect = "refuse"
+reason = "metadata in any form refused"
+
+[[case]]
+name = "unknown_tag"
+file = "unknown_tag.edn"
+expect = "refuse"
+reason = "only inst/uuid allowlisted"
+
+[[case]]
+name = "char"
+file = "char.edn"
+expect = "refuse"
+reason = "chars refused"
+
+[[case]]
+name = "list"
+file = "list.edn"
+expect = "refuse"
+reason = "lists refused"
+
+[[case]]
+name = "int_overflow"
+file = "int_overflow.edn"
+expect = "refuse"
+reason = "integers beyond i64 refused, not wrapped"
+
+[[case]]
+name = "trailing_form"
+file = "trailing_form.edn"
+expect = "refuse"
+reason = "exactly one top-level form"
+
+[[case]]
+name = "dup_map_key"
+file = "dup_map_key.edn"
+expect = "refuse"
+reason = "duplicate map keys refused"
+
+[[case]]
+name = "dup_set_key"
+file = "dup_set_key.edn"
+expect = "refuse"
+reason = "duplicate set keys refused"

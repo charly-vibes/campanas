@@ -1,5 +1,5 @@
 [workspace]
-members = ["checker"]
+members = ["checker", "edn-vibes"]
 resolver = "2"
 
 [workspace.package]

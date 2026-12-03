@@ -1,0 +1,10 @@
+[package]
+name = "edn-vibes"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clojure-reader = { version = "=0.7.2", default-features = false, features = ["std", "floats", "unstable"] }
+
+[dev-dependencies]
+toml = "0.9"
