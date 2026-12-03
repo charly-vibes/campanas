@@ -1,0 +1,210 @@
+#+title: Bogart + vandelay verification — every census witness vs campanas kills
+#+date: 2026-12-03
+#+scope: The 27 failure witnesses that bit in bogart, vandelay, or campanas
+#+question: Are all of them impossible after campanas? Which are refused, which only bounded or recorded?
+#+status: design-level verification complete; enforcement-level P1–P4 owed (owners named below)
+#+review: rule-of-5 universal 2026-12-03 — 8 findings fixed in place; tally mechanically + TypeSafe-checked; drift guard = campanas-8cf
+
+* Method
+
+Read at HEAD: bogart =openspec/changes/add-release-pipeline/= (proposal,
+design D1–D10, tasks slices 1.0–8, spec delta); vandelay
+=scripts/release_flip.sh=, =scripts/build_release.sh= contract, archived
+=2026-12-01-add-hosted-deploy/= (D1–D6, tasks, proposal); this repo's
+design v0.1 (invariants 1–14) and v0.2 DSL draft (constructs C1–C6,
+fixture index, CLI contract, adoption pipeline). Live guard claims were
+read from the source at HEAD, not from the census prose. Checker state
+measured, not assumed: =cargo test --manifest-path checker/Cargo.toml=
+→ **42 passed, 0 failed** (39 schema refuse/pass pairs +
+=adopt_red_first.rs= 3 adoption fixtures); =just census-check= → ok, 41
+ids.
+
+The 41-witness census hosts 26 witnesses in bogart/vandelay; B6 bit in
+campanas itself (census row B6, commit 42646f0) and is included. A4
+(ddl), B4 (vampiro), C3/C4 (kaya/sessions), F1–F8 (catherine, tambor,
+ddl, specodelic), H1 (vampiro), H4 (specodelic) are out of this file's
+scope — they name no bogart/vandelay witness and their kills are
+already tagged in the design's coverage audit.
+
+* Kill-class vocabulary (the design's own honesty rules)
+
+"Impossible after campanas" is scoped by the headline claim
+(parallel-deployment-machines.md): campanas is an *admission-safety*
+layer. Four fates exist, and the matrix's class column draws on exactly
+this closed set — a parenthetical qualifier names a subtype, never a
+fifth fate:
+
+- =refused= — the transition cannot start; refusal names machine +
+  invariant + file:line before any mutation (S-pre classes).
+- =refused→restored= — the join mutates (unlockable), then a declared
+  post-join re-verification fails and the declared restore path runs;
+  the bad state never survives an attempt.
+- =bounded= — cannot be refused by declaration (exposure, substrate,
+  remote-atomicity classes); bounded wait or bounded blast radius, and
+  recorded. No matrix row lands here; these classes live in the
+  boundary section below.
+- =recorded= — the class is harm-reduced by the record itself: the
+  attempt log (inv-8) or the enforcement diff (inv-11) makes the event
+  permanent and attributable where prevention is not what the
+  mechanism does. Two matrix rows land here by nature (H2, B3).
+
+* Live audit — what can still bite TODAY (HEAD, 2026-12-03)
+
+** bogart (mature; slices 1.0–8 all done except 2.2)
+
+Hardened live: expected-base checked twice (second under lock, 2026-11-27),
+release-path lock with bounded named wait, closed outcome taxonomy
+(failed ≠ restored, =.apply-failed= skipped by rollback scan), URL-encoded
+pinned read with read-only preflight validation, disk reserve + touch-$DEST
+prune ordering, liveness ∧ pinned-read post-check with automatic restore,
+append-only =releases.jsonl= with authorization-as-identifier, pinned JDK +
+dependency set in artifact, config digests refused at apply, non-empty gate
+set naming the suite gate, meters that exit non-zero, corpus gates on-box
+post-apply, publish-unit PATH/credential pinning (c93eabe).
+
+Still open: slice 2.2 — the CI =test= job is report mode; the
+required-check flip is not done (bogart-9z8t). This is B3's class: a
+red suite cannot yet block a merge. Also structural: the pipeline's
+enforcement is shell+python whose fidelity to its own spec is audited
+only by reading it — no machine diff of declared vs actually-enforced.
+Both are exactly what campanas adoption (53f) adds: inv-11 extracts the
+enforcement chain and diffs it every check; a rotting pipeline fails
+its own check instead of validating a fantasy.
+
+** vandelay (young; census said "fails exactly where bogart already hardened")
+
+Fixed since the census (verified at HEAD): config-digest preflight at
+each file's *operative* location with absent-name refusal (E1's
+operational fix); dataset flags resolving inside the release tree
+refuse pre-flip (E2's class); bounded liveness (5 × 2 s, =--max-time
+10=) then pinned read through the artifact's own venv (G1/G3); restore
+on restart-failure, liveness-failure, or pinned-read-failure (G1);
+1 GiB reserve (G4-shape); expected-base pin vs live symlink (A1/C2
+shape, single check); dirty-tree build refusal, byte-identical
+rebuilds, =config_digests= in manifest (A1/E1).
+
+Still open at HEAD: **no lock** (C1/C2 — two concurrent flips race the
+symlink; expected-base is checked once, never re-checked under a lock
+that does not exist); **no attempt record** (H2/H3 — refusals, restores
+and authorizations are echo lines, not records); **no bootstrap path**
+(D1 — hard refusal "no live symlink"; the documented first-deploy flow
+dead-ends exactly as EDGE-001 recorded); **no pin-content preflight**
+(A3 partial — =pinned-read.json= existence checked, content validated
+only *after* the flip, unlike bogart's read-only preflight); **no gate
+report** (B1/B2-shape — the flip consumes no gate evidence at all);
+**no prune** (release dirs accumulate; "operator's rm" per the archived
+design).
+
+This audit is HEAD-anchored (2026-12-03); it re-runs when campanas-53f
+starts or when either repo lands a release-path change — the adoption
+drift guard (=just adopt-drift-check=, campanas-8cf) refuses on exactly
+that trigger.
+
+* Verification matrix — witness → live guard → campanas kill → evidence
+
+Kill mechanism = machine · invariant · v0.2 construct. Evidence
+column: =schema-green= = refusal/pass fixture already green in the P0
+checker (42 tests, run today); =P1/P2= = comparison/extraction phase
+owed, owner named; =live= = the guard already runs in the repo at
+HEAD; =deferred red= = semantic gap recorded in =adopt_red_first.rs=
+with its owner phase.
+
+| id | failure (bitten where) | guard live today | campanas kill | class | evidence |
+|----+------------------------+------------------+---------------+-------+----------|
+| A1 | stale-tree artifact (bogart) | live: git-archive build, dirty-tree refusal, expected-base | M-build/M-flip · inv-5 identity travels · digest vs commit consistency | refused | live + P1 comparison (inv-5 spine) |
+| A2 | partial-scope gate report masked verdicts (bogart-j6j7) | live: report carries command/exit/digest (D7, task 5.2) | inv-6 declaration==extraction (scope+digest field) | refused | P1 comparison (inv-6 spine) |
+| A3 | pinned-fixture drift (vandelay 0k5) | partial: pin travels in artifact; content checked only post-flip | M-verify · inv-5 pin travels · inv-7 Verification =:not :stale= + read-only preflight | refused | schema-green (=verification_field_not_stale_passes=); preflight extraction P2 |
+| B1 | empty gate set green (bogart D7) | live in bogart; vandelay has no gate set at all | inv-13 =:non-empty-set= + =:field= | refused | =non_empty_set_normative_shape_passes= green; missing-=:field= presence rule = campanas-jla (open) |
+| B2 | exit-0 meter counted as gate (bogart D7) | live: meters exit non-zero (task 5.1) | C4 =:enforcement= requires =:propagation=; absence = Feasibility refusal at schema | refused | =enforcement_without_propagation_refused= green |
+| B3 | required check cannot exist green (bogart D8) | OPEN (slice 2.2, bogart-9z8t) | inv-11 enforcement extracted from CI API and diffed vs declaration | recorded (inv-11 finding) | P2; bogart owns the flip |
+| B5 | corpus gates can't run in CI (bogart Risks) | live: post-apply gates fail apply → restore (task 5.3) | M-gate placement =ci=/=box-post-apply= · inv-6 placement extraction | refused | P1 comparison |
+| B6 | gate chain swallowed exit 1, commit landed (campanas init) | killed in this repo's own gates (NC1 control: refusal chain propagates) | C4 =:propagation= + CLI contract: touchpoints must propagate exit code; a swallowing invocation is itself an inv-11 finding | refused (swallow = recorded finding) | =enforcement_with_propagation_passes= green; NC1 negative control in census |
+| C1 | two operators race the flip (bogart) | live in bogart; **vandelay has no lock** | M-flip locked join · inv-2 check-under-lock; locked barrier requires lock-held assertion | refused | barrier evaluation P2 (fixture index inv-2); vandelay surfaced by 53f |
+| C2 | base flip hides between check and install (bogart-crao) | live: double check, second under lock; vandelay single check | inv-2 re-verify under lock | refused | P2; same fixture |
+| C5 | failed apply recorded =restored= → garbage rollback target (bogart-crao) | live: closed taxonomy, =.apply-failed= skipped | inv-3 closed outcome taxonomy per machine kind | refused | =machine_outcome_non_symbol_refused=, =undeclared_empty_machine_requires_outcomes= green |
+| D1 | flip refuses on first deploy; bootstrap dead-ends (vandelay EDGE-001) | **OPEN** ("no live symlink" hard refusal) | inv-9 · C1 =:bootstrap= kind over =:never-live → :staged-first=; no previous-live preconditions | refused | =bogart_first_deploy_bootstrap_kind_passes= GREEN (path expressible); executor honoring = inv-11 P2 deferred red (adopt_red_first.rs) |
+| D2 | first apply changes deployment topology untested (bogart Risks) | live-adjacent: rehearsal subsumed into recorded pre-flip verification (task 8.1) | C1 =:rehearsal= kind: record event, no flip, non-live target | refused (declared rehearsal kind) | C1 closed vocabulary =operation_kind_closed_vocabulary_refused= green |
+| E1 | digest preflight demands a path the install flow never creates (vandelay CORR-001) | live: digest at operative locations, absent name refuses, manifest = single source | M-config · inv-5/inv-6 =:declared :install-table-digest :extracted :live-install-table= | refused | normative example in design §barriers; P1 comparison; deferred red in adopt_red_first.rs (owner P1+P2) |
+| E2 | scope refusal arrived only *after* the flip (bogart release_scope_preflight) | live: read-only preflight before any change | inv-1 refusal before mutation — structural (checker is pure) | refused | structural + inv-1 Enforcement fixture (P2) |
+| E3 | runbook stale vs live box (vandelay DOC-001) | written once from probe; no standing probe | M-docs declared-empty in both adoption tables (missing probe = visible empty machine) · inv-6: stale declaration fails its own check | refused (drift finding) | vandelay table fixture green; M-docs probe extraction P2 deferred red |
+| E4 | remotely-managed config also carrying a digest (bogart) | live: apply refuses the contradiction | C3 =:relation :mutually-exclusive= | refused | =consistency_relation_mutually_exclusive_passes= green (=secret_free_mutually_exclusive_passes=) |
+| G1 | healthy but corpus-incompatible release (bogart) | live both repos: liveness ∧ pinned read, restore on either | M-verify two-part post · inv-7 restore verified (drill evidence) | refused→restored | =verification_field_not_stale_passes= green |
+| G2 | query-syntax chars break pinned read (bogart-crao) | live: URL-encoded + read-only preflight | inv-5 pinned-read.json validated read-only pre-flip | refused | P1/P2 |
+| G3 | hung apply holds lock forever (bogart) | live: bounded polls both repos; bogart lock wait bounded | C2 =:wait= requires ={:bounds {:max-wait … :on-expiry …}}=; unbounded = Presence refusal at schema | refused | =wait_without_bounds_refused=, =bounds_missing_on_expiry_refused= green |
+| G4 | disk below reserve mid-apply (bogart) | live: 16 GiB (bogart) / 1 GiB (vandelay) reserve checks | C2 typed bounds + inv-16 constraint block {surface, declared bound, extraction source, enforcement, feasibility} | refused (pre-measured) | inv-16 fixture shape defined; R8 probe = P3 (campanas-lpl) |
+| G5 | epoch-0 partial tree wins prune sort (bogart-crao) | live: touch-$DEST; vandelay has no prune (dirs accumulate) | C2 =:ordered-by= field reference | refused | schema presence (C2); vandelay accumulation = operator task until adoption |
+| G6 | systemd publish unit PATH/credentials unpinned (bogart c93eabe) | live: pinned | inv-6 unit env extracted from repo, never inherited | refused | P1 comparison |
+| G7 | gateway registered, declared surface unreachable, invisible in docs (vandelay-2lg) | manual operator step (gateway registration out of repo scope) | inv-6 cross-source consistency: gateway config vs surface registry | refused (consistency finding) | P1 comparison |
+| H2 | attempt record missing/unbounded (bogart D9) | live bogart =releases.jsonl=; **vandelay none** | inv-8 record per attempt; verdict ships record event even on proceed | recorded (verdict contract, lands P2) | verdict contract, designed (record events land with the P2 verdict machinery — the P0 checker emits none); vandelay surfaced by 53f |
+| H3 | authorization recorded as boolean (bogart D9) | live bogart; **vandelay none** | inv-10 · R6: principal + session kind, refuse boolean | refused | =authorization_boolean_approved_refused=, =authorization_missing_principal_refused= green |
+| H5 | docs generated from assumptions, contradicted by probe (vandelay) | probe corrected once; no derivation | M-docs generated-from-probe · inv-6 | refused | same mechanism as E3 |
+
+Tally: 25/27 rows =refused= or =refused→restored= by a declared
+mechanism that exists in the design and (where schema-level) is
+fixture-green today; the other 2 rows are =recorded= by nature (H2's
+attempt record, B3's enforcement diff) — a record and a diff cannot be
+"impossible", they are the harm-reduction the design promises for
+their classes (25+2=27). No row is unmechanized.
+
+* The honest boundary — what campanas does NOT make impossible
+
+Per the design's own scoping (v0.1 §out-of-scope, headline claim;
+expressibility census F7 adjudications). Named here so the silence
+stays declared:
+
+- **Unknown-unknowns passing every gate** (Cloudflare 2019 / Fastly
+  2021 class): admission safety only — no unannounced *state* failures.
+  Exposure failures are bounded (M-exposure declared seam, v1), never
+  refused. The industry census is case-duplicated; falsification =
+  campanas-0di (open).
+- **VCS remote atomicity** (C3/C4's real primitive): campanas declares
+  the client-side rebase-then-push loop; the provider-side
+  compare-and-swap (=--force-with-lease=) is *bounded-not-refused*
+  (F7). Not a bogart/vandelay release-path row, but adjacent to their
+  repos' push discipline.
+- **Registry HTTP contracts** (F1/F5 classes): declared contract +
+  inv-12 post-join re-verify + pre-declared rollback; the publish
+  mutation itself can still fail mid-join — refused→restored, never
+  impossible. Neither bogart nor vandelay publishes to registries on
+  these paths.
+- **Mid-join substrate failure** (disk drop between reserve check and
+  install; silent corruption): G4 refuses below the floor *before*
+  mutation; exhaustion *during* the join is bounded-not-refused
+  (cgroup/quota note, F7). The design names this an open question.
+
+* Enforcement status — what is proven vs owed
+
+Proven today (ran, this session; raw counts in Method): every v0.2
+construct refuses and passes as designed at schema level; both
+real pipelines (bogart's release pipeline, bogart's 2026-11-05
+bootstrap as =:bootstrap= kind, vandelay's =release_flip.sh= at HEAD)
+validate schema-green without distortion — the go-case falsification
+gate.
+
+Owed, with owners (all open beads — nothing here is silently missing):
+
+- campanas-823: external fail-closed EDN reader (P1 dependency).
+- campanas-51x P1: comparison semantics on the inv-5/6/13 spine —
+  where A1/A2/B5/E1/E4/G2/G6/G7 refusals become executable verdicts.
+- campanas-jla: presence rules (=:non-empty-set= without =:field=,
+  =:verification= without =:field+:not=) — verified open: =schema.rs=
+  currently maps the class but enforces no =:field= presence.
+- campanas-51x P2: all 14 invariants + barrier evaluation (C1/C2's
+  lock/first-unmet semantics) + record events + inv-11 enforcement
+  extraction — where C1/C2/H2/B3/D1-executor close.
+- campanas-lpl P3: R8/inv-16 constraint block (G4's executable form);
+  R2/R6/R7 absorption probes.
+- campanas-51x P4 + campanas-hqy: liveness (no false refusals — B6
+  symmetry) and the host-free harness proving each refusal fires
+  before any mutation.
+- campanas-53f: the adoption runs themselves — bogart declaration must
+  *pass*; vandelay's must *find* D1/E1/E3. The red-first fixtures
+  (adopt_red_first.rs) already encode both and name the three deferred
+  semantic reds with owner phases.
+
+* Correction filed
+
+campanas-53f's title carried D1/E1 swapped relative to the census ids
+(it read "D1 digest-path, E1 bootstrap"; census: D1 = bootstrap
+EDGE-001, E1 = digest CORR-001). Fixed in the tracker; the fixtures
+had it right.

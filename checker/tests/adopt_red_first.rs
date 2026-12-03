@@ -19,6 +19,12 @@
 //!
 //! Fixtures are Value-constructor trees (the campanas-823 reader swaps these
 //! for parsed EDN text at P1; contract = design §EDN reader).
+//!
+//! Drift guard (campanas-8cf): `just adopt-drift-check` refuses when a
+//! pinned source (vandelay scripts/release_flip.sh, bogart
+//! openspec/changes/add-release-pipeline) drifts from the digest declared
+//! in the justfile. On refusal: re-read the source, update the fixtures
+//! AND the declared digest — never silently.
 
 use campanas_checker::schema::{validate_declaration, validate_table};
 use campanas_checker::value::{k, map, set, vec, Value};
