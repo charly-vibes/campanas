@@ -1,17 +1,53 @@
+<!-- ah:managed:start -->
+## espectacular
+
+Run `ah check` to verify spec-test correspondence before committing.
+
+- `ah check` — validate all deployed specs
+- `ah check --changes <name>` — validate with a change overlay
+- `ah init` — set up or refresh espectacular project files
+- `ah doctor` — diagnose setup issues
+- `ah explain <topic>` — playbook guidance for finding kinds and suggested actions
+- `ah doctor --enable <adapter>` — write adapter config into .espectacular/config.toml
+- `ah signals` — emit dont drift signals
+<!-- ah:managed:end -->
+
 <!-- WAI:START --># Workflow Tools
 
 This project uses **wai** to track the *why* behind decisions — research,
 reasoning, and design choices that shaped the code. Run `wai status` first
 to orient yourself.
 
+Detected workflow tools:
+- **wai** — research, reasoning, and design decisions
+- **beads** — issue tracking (tasks, bugs, dependencies). CLI command: **`bd`** (not `beads`)
+- **openspec** — specifications and change proposals (see `openspec/config.yaml` and the `openspec-*` skills in `.agents/skills/`)
+
+> **CRITICAL**: Apply TDD and Tidy First throughout — not just when writing code:
+> - **Planning/task creation**: each ticket should map to a red→green→refactor cycle; refactoring tasks must be separate tickets from feature tasks.
+> - **Design**: define the test shape (inputs/outputs) before designing the implementation.
+> - **Implementation**: write the failing test first, then make it pass, then tidy in a separate commit.
+
+> **When beginning research or creating a ticket**: run `wai search "<topic>"` to check for existing patterns before writing new content.
+
 ## Quick Start
 
 1. `wai sync` — ensure agent tools are projected
 2. `wai status` — see active projects, phase, and suggestions
+3. `bd ready` — find available work items
 
 When context reaches ~40%: stop and tell the user — responses degrade past
 this point. Recommend `wai close` then `/clear` to resume cleanly.
 Do NOT skip `wai close` — it enables resume detection.
+
+## Available Pipelines
+
+| Pipeline | When to Use | Start |
+|----------|-------------|-------|
+| tdd-ro5 | Autonomous feature, bugfix, or refactor work where tests and review must gate progress | `wai pipeline start tdd-ro5 --topic=<topic>` |
+
+> Pipeline steps may have gates that enforce artifact creation, review coverage, and oracle checks before advancement. Run `wai pipeline gates <name>` for details.
+> **Before any edit**: run `wai pipeline current --json`; if a run is active for this project, resume it (`wai pipeline next`) rather than starting ad-hoc work.
 
 ## Autonomous Work Policy
 
@@ -35,7 +71,7 @@ Read it at the start of your first session or when you need detailed guidance.
 Keep this managed block so `wai init` can refresh the instructions.
 
 
-<!-- provenance: generator=wai version=0.13.0 source=WAI sha=03cc4ea8 -->
+<!-- provenance: generator=wai version=2026.12.1 source=WAI sha=b28f1934 -->
 <!-- WAI:END -->
 <!-- WAI:REFLECT:REF:START -->
 ## Accumulated Project Patterns
@@ -46,6 +82,9 @@ context before starting research or creating tickets.
 
 > **Before research or ticket creation**: always run `wai search "<topic>"` to
 > check for known patterns. Do not rediscover what is already documented.
+
+
+<!-- provenance: generator=wai version=2026.12.1 source=WAI:REFLECT:REF sha=af049eaf -->
 <!-- WAI:REFLECT:REF:END -->
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:46cd31e7 -->
@@ -125,7 +164,7 @@ bd prime                # Refresh Beads context
 - Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
 - Keep persistent project memory in Beads via `bd remember`; do not create ad hoc memory files.
 
-**Architecture in one line:** issues live in `.beads/issues.jsonl` (JSONL, committed to git — the source of truth); bd runs embedded with `no-db: true` — after any `bd` issue change: `bd export -o .beads/issues.jsonl && git add -f .beads/issues.jsonl`. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
+**Architecture in one line:** issues live in the live per-machine bd database; `.beads/issues.jsonl` (JSONL) is the committed export; bd runs embedded with `no-db: true` — after any `bd` issue change: `bd export -o .beads/issues.jsonl && git add -f .beads/issues.jsonl`. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
 
 ## Project: campanas
@@ -162,3 +201,34 @@ Commands:
 - scope    Show active .ddl/
 
 <!-- DDL:END -->
+<!-- SESSION-PROTOCOL:START -->
+
+## Session-close protocol (every harness, every session)
+
+A work session is NOT complete when the edits are done — it is complete
+when the tracker and git reflect it. Close out with this ritual:
+
+1. File issues for remaining work: `bd create <title>` (bd owns issue
+   lifecycle; do not leave follow-ups in chat or TODO comments).
+2. Run the quality gates: `just ci` (tests/linters/build; red -> green
+   before you commit).
+3. Close finished work with evidence: `bd close <id> -r "<what shipped,
+   how verified>"`.
+4. Export the tracker (git is the sync mechanism; the global gitignore
+   excludes `.beads/`, hence the forced add):
+   `bd export -o .beads/issues.jsonl && git add -f .beads/issues.jsonl && git commit`
+5. `git pull --rebase` then `git push`. Work is NOT complete until the
+   push succeeds; never say "ready to push when you are" — push.
+6. `wai close` so the next session can resume cleanly.
+
+<!-- SESSION-PROTOCOL:END -->
+<!-- BEADS-SEMANTICS:START -->
+
+## Beads storage semantics
+
+- The live bd database is per-machine — it is never committed.
+- `.beads/issues.jsonl` is the committed export, an output of `bd export`.
+- Git is the sync mechanism: commit and pull/push the export like any
+  tracked file. There is no dolt remote and no `bd dolt push`/`bd dolt pull`.
+
+<!-- BEADS-SEMANTICS:END -->

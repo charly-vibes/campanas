@@ -1,0 +1,71 @@
+# campanas CI — the runner-safe subset (`just ci`), enforced on every push
+# and PR.
+#
+# CI boundary (release.pipeline.ci_boundary analogue): this workflow holds
+# no production credential, issues no mutation, deploys nothing. cargo test
+# is the declared contract-test command (docs/design/machine-table-barrier-dsl.md
+# §Language).
+#
+# Local-suite gates (ah, sad, testaruda, pretender, spk, gitleaks) and the
+# sibling-repo drift guard (just adopt-drift-check) stay local — the same
+# sequencing rule as bogart's corpus-dependent gates (design D5: box-only
+# gates stay on the box). They enforce at commit-msg / pre-push locally
+# (lefthook.yml header explains why commit-msg is the enforced stage).
+#
+# Single entry point per environment: `just ci` here, `just gate` at
+# commit-msg, `just gate-local` for the operator loop.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# One run per ref/PR (bogart ci.yml: PR groups key on the event number — a
+# fork branch named like a real ref must not collide with that ref's group).
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout campanas
+        uses: actions/checkout@v4
+
+      - name: Pin Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install just (pinned to the version the gates are written against)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.59.0
+
+      - name: Run the runner-safe gate (`just ci`)
+        run: just ci
+
+      # Wiring self-test (bogart pattern: a RED fixture must fire). The
+      # census guard derives the witness count and refuses on drift from the
+      # declared count — corrupt the declaration and the guard must refuse,
+      # or it is decorative (B2's class: a meter that cannot fail is not a
+      # gate).
+      - name: Wiring self-test — census guard refuses on drift
+        run: |
+          set -euo pipefail
+          sed -i 's/DECLARED_CENSUS_COUNT := "41"/DECLARED_CENSUS_COUNT := "40"/' justfile
+          set +e
+          just census-check >/dev/null 2>&1
+          code=$?
+          set -e
+          git checkout -- justfile
+          if [ "$code" -eq 0 ]; then
+            echo "census guard accepted a drifted declared count — the guard is decorative" >&2
+            exit 1
+          fi
+          echo "census guard refused the drifted count (exit $code) — enforcement propagates."

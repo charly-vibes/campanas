@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "adopted_at": "2026-12-03T16:19:02Z",
+  "finding_ids": [
+    "checker/src/schema.rs::::file_lines",
+    "checker/src/schema.rs::validate_bounds::function_lines_max",
+    "checker/src/schema.rs::validate_default_record::function_lines_max",
+    "checker/src/schema.rs::validate_evidence_params::cognitive_max",
+    "checker/src/schema.rs::validate_evidence_params::cyclomatic_max",
+    "checker/src/schema.rs::validate_evidence_params::function_lines_max",
+    "checker/src/schema.rs::validate_precondition::function_lines_max",
+    "checker/src/schema.rs::validate_table::abc_max",
+    "checker/src/schema.rs::validate_table::function_lines_max",
+    "checker/tests/schema_red.rs::::file_lines"
+  ]
+}

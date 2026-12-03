@@ -1,5 +1,7 @@
 # campanas
 
+[![ci](https://github.com/charly-vibes/campanas/actions/workflows/ci.yml/badge.svg)](https://github.com/charly-vibes/campanas/actions/workflows/ci.yml) [![tracked with wai](https://img.shields.io/badge/tracked%20with-wai-blue)](https://github.com/charly-vibes/wai)
+
 > *campanas* — bells: the thing that rings when a release goes out, and the
 > thing you can hear from anywhere when it goes wrong.
 

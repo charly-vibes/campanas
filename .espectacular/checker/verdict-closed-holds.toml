@@ -1,0 +1,9 @@
+id = "verdict-closed-holds"
+description = "Rust suite: every refusal fixture asserts the closed verdict shape — machine, invariant, predicate class, evidence state; no outcome outside the set appears in the corpus."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.13.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml"

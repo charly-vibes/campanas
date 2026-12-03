@@ -23,23 +23,28 @@ census-check:
 
 # Adoption-source drift guard — campanas-8cf (review EDGE-001, 2026-12-03).
 # checker/tests/adopt_red_first.rs pins both real pipelines "at HEAD";
-# refuse when a pinned source drifts from its declared digest. On refusal:
-# re-read the source, update the fixtures AND the digest here — never
-# silently. Same pattern as DECLARED_CENSUS_COUNT above (invariant 6,
-# dogfooded).
+# refuse when a pinned source drifts from its declared digest. Digests hash
+# the COMMITTED state (git show / ls-tree at HEAD), never the working tree —
+# a concurrent session's uncommitted WIP in the source repo must not flap
+# the guard (live lesson 2026-12-03: bogart mid-edit flapped a
+# working-tree hash). On refusal: re-read the source, update the fixtures
+# AND the digest here — never silently. Same pattern as DECLARED_CENSUS_COUNT
+# above (invariant 6, dogfooded).
 DECLARED_VANDELAY_FLIP_SHA := "5db34e1da508ee8adfa4a088edae382c92319f629ddeff95b816168a6a91efa5"
-DECLARED_BOGART_PIPELINE_TREE_SHA := "17bd9b2dd6972c80bd53c2caeb2b4169d206483f3165c26d517acb6a983b981c"
+DECLARED_BOGART_PIPELINE_TREE_SHA := "c75f54ada94a748dafe2ed4d0db88434d58de607782e3e48fc31503742eda2b9"
 
-# Print the digests the adoption fixtures currently pin.
+# Print the digests the adoption fixtures currently pin (committed state).
+# env -u: hook environments export GIT_DIR, which overrides -C and would
+# point the subrepo commands at THIS repo's HEAD.
 adopt-digests:
-    @sha256sum ../../at/vandelay/scripts/release_flip.sh | cut -d' ' -f1
-    @cd ../../at/bogart/openspec/changes/add-release-pipeline && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1
+    @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1
+    @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1
 
 # Refuse when an adopted source drifted from what the fixtures pin.
 adopt-drift-check:
     #!/usr/bin/env bash
-    got_flip=$(sha256sum ../../at/vandelay/scripts/release_flip.sh | cut -d' ' -f1)
-    got_tree=$(cd ../../at/bogart/openspec/changes/add-release-pipeline && find . -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
+    got_flip=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1)
+    got_tree=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1)
     status=0
     if [ "$got_flip" != "{{DECLARED_VANDELAY_FLIP_SHA}}" ]; then
         echo "REFUSED: vandelay release_flip.sh ($got_flip) drifted from the digest the adoption fixtures pin ({{DECLARED_VANDELAY_FLIP_SHA}}) — re-read the source, update the fixtures and this digest"
@@ -51,3 +56,77 @@ adopt-drift-check:
     fi
     if [ "$status" -ne 0 ]; then exit "$status"; fi
     echo "ok: adoption-fixture sources match their pinned digests"
+
+# Enforcement ladder (see lefthook.yml header):
+#   gate       — enforced at commit-msg (bd wrappers discard pre-commit exits)
+#   gate-local — gate + suite + full-history secret scan (operator + pre-push)
+#   ci         — runner-safe subset (GitHub Actions; no local-suite binaries,
+#                no sibling repos)
+# gate / gate-local / ci share their members verbatim — one rule per check,
+# never a second copy.
+
+# The enforced commit gate: fast, fail-closed, all local.
+gate:
+    @just census-check
+    @just adopt-drift-check
+    @just secrets-staged
+    @just ah-check
+    @just sad-check
+    @just testaruda-doctor
+    @just pretender-gate
+    @just spk-lint
+    @just bd-export-fresh
+    @echo "gate: ok — enforced set passed"
+
+# Local full pass: the gate plus the suite and the history-wide scan.
+gate-local:
+    @just gate
+    @just test
+    @just secrets-history
+    @echo "gate-local: ok — full local pass"
+
+# Runner-safe CI subset (GitHub Actions): no ah/sad/testaruda/pretender/spk
+# (local suite binaries), no sibling-repo guards, no credential-dependent
+# checks. cargo test is the declared contract-test command (design §Language).
+ci:
+    @just census-check
+    @just test
+    @echo "ci: ok — runner-safe subset passed"
+
+# --- gate members (each exactly one check; lefthook stages call these too) ---
+
+test:
+    cargo test --manifest-path checker/Cargo.toml
+
+lint:
+    ah lint
+
+ah-check:
+    ah check
+
+sad-check:
+    sad check
+
+testaruda-doctor:
+    testaruda doctor
+
+pretender-gate:
+    pretender check --staged --mode gate
+
+spk-lint:
+    spk lint openspec/specs || test $? -eq 2
+
+secrets-staged:
+    gitleaks protect --staged --redact
+
+secrets-history:
+    gitleaks detect --no-banner --redact
+
+bd-export-fresh:
+    #!/usr/bin/env bash
+    bd export -o .beads/issues.jsonl >/dev/null
+    if ! git diff --exit-code -- .beads/issues.jsonl; then
+        echo 'REFUSED: bd export drifted — commit the fresh .beads/issues.jsonl first' >&2
+        exit 1
+    fi
+    echo "ok: beads export fresh and committed"
