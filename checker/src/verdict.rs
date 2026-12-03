@@ -15,7 +15,7 @@
 //! explicit absence, never a guessed machine.
 
 use crate::schema::PredicateClass;
-use crate::value::{map, Value, Sym};
+use crate::value::{map, Span, Value, Sym};
 
 /// The eight evidence states (declaration taxonomy, finding 2) — the
 /// verdict's evidence_state uses this taxonomy, derived from the bundle
@@ -80,6 +80,26 @@ pub fn predicate_class_keyword(pc: PredicateClass) -> Value {
     Value::k(name)
 }
 
+/// Which input a refusal's origin came from. The CLI owns the filenames
+/// (`read` sees text only), so a verdict names the input and the binary
+/// maps it to the file it opened — the span alone cannot say which file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Table,
+    Declaration,
+    Extraction,
+}
+
+/// file:line origin of a refusal (campanas-7se): the offending value's
+/// reader span plus the input it was read from. `None` origin = the value
+/// was fixture-built (no span) — the stderr line degrades gracefully and
+/// names no file:line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Origin {
+    pub input: Input,
+    pub span: Span,
+}
+
 /// A refusal verdict: who refused, why, and the attempt record (inv-8 —
 /// refusals are records too; refusals are kept forever, M-record).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +114,9 @@ pub struct RefusalVerdict {
     /// One human-readable line naming machine, invariant, and what was
     /// compared (the stderr contract).
     pub detail: String,
+    /// Reader origin of the offending value, when it came from a parsed
+    /// input — the CLI renders it as `<file>:<line>` after the detail.
+    pub origin: Option<Origin>,
     pub record_event: Value,
 }
 
@@ -145,41 +168,45 @@ pub fn record_event(declaration: &Value) -> Value {
         .and_then(|f| f.get("attempt-id"))
         .and_then(|spec| spec.get("value"))
         .cloned()
-        .unwrap_or(Value::Nil);
-    let operation = declaration.get("operation").cloned().unwrap_or(Value::Nil);
+        .unwrap_or_else(Value::Nil);
+    let operation = declaration.get("operation").cloned().unwrap_or_else(Value::Nil);
     map(vec![(Value::k("attempt"), attempt), (Value::k("operation"), operation)])
 }
 
 /// The refusal verdict for content that never became a checkable
 /// declaration (read error): invariant `"read"`, no machine, Presence —
-/// a refusal verdict, not a panic (reader contract).
-pub fn read_refusal(detail: String) -> RefusalVerdict {
+/// a refusal verdict, not a panic (reader contract). The CLI attaches the
+/// origin (which input + the error position); `None` = fixture text.
+pub fn read_refusal(detail: String, origin: Option<Origin>) -> RefusalVerdict {
     RefusalVerdict {
         first_unmet_machine: None,
         invariant_id: "read".into(),
         predicate_class: PredicateClass::Presence,
         evidence_state: EvidenceState::Unknown,
         detail,
+        origin,
         record_event: map(vec![
-            (Value::k("attempt"), Value::Nil),
-            (Value::k("operation"), Value::Nil),
+            (Value::k("attempt"), Value::Nil()),
+            (Value::k("operation"), Value::Nil()),
         ]),
     }
 }
 
 /// The refusal verdict for a declaration the schema refuses: invariant
 /// `"schema"`, no machine (the detail names the barrier/field), the
-/// refusal's own predicate class.
-pub fn schema_refusal(detail: String, predicate_class: PredicateClass) -> RefusalVerdict {
+/// refusal's own predicate class. The CLI attaches the origin — the input
+/// it validated plus the offending value's span; `None` = fixture-built.
+pub fn schema_refusal(detail: String, predicate_class: PredicateClass, origin: Option<Origin>) -> RefusalVerdict {
     RefusalVerdict {
         first_unmet_machine: None,
         invariant_id: "schema".into(),
         predicate_class,
         evidence_state: EvidenceState::Unknown,
         detail,
+        origin,
         record_event: map(vec![
-            (Value::k("attempt"), Value::Nil),
-            (Value::k("operation"), Value::Nil),
+            (Value::k("attempt"), Value::Nil()),
+            (Value::k("operation"), Value::Nil()),
         ]),
     }
 }

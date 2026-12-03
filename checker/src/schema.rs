@@ -10,7 +10,7 @@
 //! P1/P2 and lives elsewhere; this module only decides "is this a shape the
 //! checker can reason about".
 
-use crate::value::{Sym, Value};
+use crate::value::{Span, Sym, Value, ValueKind};
 
 /// The eight refusal-predicate classes (declaration taxonomy, finding 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,13 +51,21 @@ impl PredicateClass {
 pub struct Refusal {
     pub predicate: PredicateClass,
     pub detail: String,
+    /// Reader span of the offending value (§campanas-7se): the declaration/
+    /// table value that failed validation. `None` for fixture-built values
+    /// — the stderr line degrades gracefully, naming no file:line.
+    pub origin: Option<Span>,
 }
 
 impl Refusal {
-    fn presence(detail: impl Into<String>) -> Refusal {
+    /// Presence refusal on `offender`: the value that failed validation.
+    /// Fixture-built offenders carry no span, so the origin degrades to
+    /// None and the CLI prints no file:line.
+    fn presence(offender: &Value, detail: impl Into<String>) -> Refusal {
         Refusal {
             predicate: PredicateClass::Presence,
             detail: detail.into(),
+            origin: offender.span,
         }
     }
 }
@@ -83,17 +91,17 @@ pub struct MachineDef {
 
 /// Short, 2am-readable rendering of a non-symbol value for refusal details.
 fn short(v: &Value) -> String {
-    match v {
-        Value::Str(s) => format!("string {:?}", s),
-        Value::Keyword(s) | Value::Symbol(s) => format!("sym {:?}", s.name),
-        Value::Bool(b) => format!("bool {:?}", b),
-        Value::Int(i) => format!("int {:?}", i),
-        Value::FloatBits(_) => "float".into(),
-        Value::Map(_) => "map".into(),
-        Value::Set(_) => "set".into(),
-        Value::Vector(_) => "vector".into(),
-        Value::Nil => "nil".into(),
-        Value::Tagged { .. } => "tagged".into(),
+    match &v.kind {
+        ValueKind::Str(s) => format!("string {:?}", s),
+        ValueKind::Keyword(s) | ValueKind::Symbol(s) => format!("sym {:?}", s.name),
+        ValueKind::Bool(b) => format!("bool {:?}", b),
+        ValueKind::Int(i) => format!("int {:?}", i),
+        ValueKind::FloatBits(_) => "float".into(),
+        ValueKind::Map(_) => "map".into(),
+        ValueKind::Set(_) => "set".into(),
+        ValueKind::Vector(_) => "vector".into(),
+        ValueKind::Nil => "nil".into(),
+        ValueKind::Tagged { .. } => "tagged".into(),
     }
 }
 
@@ -137,36 +145,39 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
     let machines = v
         .get("machines")
         .and_then(|m| m.as_map())
-        .ok_or_else(|| Refusal::presence("machine table: missing or non-map :machines"))?;
+        .ok_or_else(|| Refusal::presence(v, "machine table: missing or non-map :machines"))?;
     if machines.is_empty() {
-        return Err(Refusal::presence("machine table: empty :machines"));
+        return Err(Refusal::presence(v, "machine table: empty :machines"));
     }
     let mut table = MachineTable::default();
     for (id, def) in machines {
         let id = id
             .as_sym()
-            .ok_or_else(|| Refusal::presence(format!("machine table: machine id {:?} is not a symbol/keyword", id)))?;
+            .ok_or_else(|| Refusal::presence(id, format!("machine table: machine id {:?} is not a symbol/keyword", id)))?;
         let kind = def
             .get("kind")
             .and_then(|k| k.as_sym())
-            .ok_or_else(|| Refusal::presence(format!("machine {}: missing :kind", id.name)))?;
+            .ok_or_else(|| Refusal::presence(def, format!("machine {}: missing :kind", id.name)))?;
         let kind = match (kind.ns.as_deref(), kind.name.as_str()) {
             (None, "admission") => MachineKind::Admission,
             (None, "exposure") => MachineKind::Exposure,
-            _ => return Err(Refusal::presence(format!("machine {}: unknown :kind {:?}", id.name, kind.name))),
+            _ => return Err(Refusal::presence(def, format!("machine {}: unknown :kind {:?}", id.name, kind.name))),
         };
         let entries: Vec<&Value> = match def.get("outcomes") {
-            Some(Value::Set(s)) => s.iter().collect(),
-            Some(Value::Vector(s)) => s.iter().collect(),
-            _ => Vec::new(),
+            Some(o) => match &o.kind {
+                ValueKind::Set(s) => s.iter().collect(),
+                ValueKind::Vector(s) => s.iter().collect(),
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
         };
         // C6: the flag, when present, must be exactly true — "declared-empty
         // \"yes\"" is a malformed declaration, not an empty machine.
         let declared_empty = match def.get("declared-empty") {
             None => false,
-            Some(Value::Bool(true)) => true,
+            Some(flag) if matches!(flag.kind, ValueKind::Bool(true)) => true,
             Some(other) => {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(other, format!(
                     "machine {}: :declared-empty must be exactly true, got {}",
                     id.name,
                     short(other)
@@ -177,7 +188,7 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             .into_iter()
             .map(|x| match x.as_sym() {
                 Some(sym) => Ok(sym.clone()),
-                None => Err(Refusal::presence(format!(
+                None => Err(Refusal::presence(x, format!(
                     "machine {}: outcome entry {} is not a symbol/keyword (fail-closed: never silently dropped)",
                     id.name,
                     short(x)
@@ -194,7 +205,7 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
                 );
                 continue;
             }
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(def, format!(
                 "machine {}: missing, malformed or empty :outcomes (closed outcome taxonomy, inv-3)",
                 id.name
             )));
@@ -223,14 +234,15 @@ pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> 
 /// the applicable barrier set + required fields, so an unknown kind is not
 /// a shape the checker can derive anything for.
 fn validate_operation(d: &Value) -> Result<(), Refusal> {
+    let op = d.get("operation").unwrap_or(d);
     let kind = d
         .get("operation")
         .and_then(|o| o.get("kind").and_then(|k| k.as_sym()))
-        .ok_or_else(|| Refusal::presence("declaration: missing :operation :kind"))?;
+        .ok_or_else(|| Refusal::presence(op, "declaration: missing :operation :kind"))?;
     match (kind.ns.as_deref(), kind.name.as_str()) {
         (None, "deploy") | (None, "bootstrap") | (None, "rollback") | (None, "rehearsal") => {}
         _ => {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(op, format!(
                 "declaration: unknown :operation :kind {:?} (closed vocabulary: deploy, bootstrap, rollback, rehearsal)",
                 kind.name
             )))
@@ -238,7 +250,7 @@ fn validate_operation(d: &Value) -> Result<(), Refusal> {
     }
     d.get("operation")
         .and_then(|o| o.get("risk-class").and_then(|k| k.as_sym()))
-        .ok_or_else(|| Refusal::presence("declaration: missing :operation :risk-class"))?;
+        .ok_or_else(|| Refusal::presence(op, "declaration: missing :operation :risk-class"))?;
     Ok(())
 }
 
@@ -247,25 +259,25 @@ fn validate_fields(d: &Value) -> Result<(), Refusal> {
     let fields = d
         .get("fields")
         .and_then(|f| f.as_map())
-        .ok_or_else(|| Refusal::presence("declaration: missing or non-map :fields"))?;
+        .ok_or_else(|| Refusal::presence(d, "declaration: missing or non-map :fields"))?;
     if fields.is_empty() {
-        return Err(Refusal::presence("declaration: empty :fields"));
+        return Err(Refusal::presence(d, "declaration: empty :fields"));
     }
     for (name, spec) in fields {
         let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
         let ec = spec
             .get("epistemic-class")
             .and_then(|v| v.as_sym())
-            .ok_or_else(|| Refusal::presence(format!("field {}: missing :epistemic-class", name)))?;
+            .ok_or_else(|| Refusal::presence(spec, format!("field {}: missing :epistemic-class", name)))?;
         if epistemic_class(ec).is_none() {
-            return Err(Refusal::presence(format!("field {}: unknown :epistemic-class {:?}", name, ec.name)));
+            return Err(Refusal::presence(spec, format!("field {}: unknown :epistemic-class {:?}", name, ec.name)));
         }
         let ev = spec
             .get("evidence-state")
             .and_then(|v| v.as_sym())
-            .ok_or_else(|| Refusal::presence(format!("field {}: missing :evidence-state", name)))?;
+            .ok_or_else(|| Refusal::presence(spec, format!("field {}: missing :evidence-state", name)))?;
         if evidence_state(ev).is_none() {
-            return Err(Refusal::presence(format!("field {}: unknown :evidence-state {:?}", name, ev.name)));
+            return Err(Refusal::presence(spec, format!("field {}: unknown :evidence-state {:?}", name, ev.name)));
         }
         validate_default_record(name, spec)?;
     }
@@ -289,7 +301,7 @@ fn validate_default_record(name: &str, spec: &Value) -> Result<(), Refusal> {
         None => return Ok(()),
         Some(d) if d.as_map().is_some() => d,
         Some(other) => {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(other, format!(
                 "field {}: :default must be a map, got {}",
                 name,
                 short(other)
@@ -298,16 +310,16 @@ fn validate_default_record(name: &str, spec: &Value) -> Result<(), Refusal> {
     };
     default
         .get("value")
-        .ok_or_else(|| Refusal::presence(format!("field {}: :default missing :value", name)))?;
-    let justification = default
-        .get("justification")
+        .ok_or_else(|| Refusal::presence(default, format!("field {}: :default missing :value", name)))?;
+    let justification_v = default.get("justification");
+    let justification = justification_v
         .and_then(|j| j.as_map())
-        .ok_or_else(|| Refusal::presence(format!("field {}: :default missing or non-map :justification", name)))?;
+        .ok_or_else(|| Refusal::presence(default, format!("field {}: :default missing or non-map :justification", name)))?;
     for flag in FLAGS {
         match justification.get(&Value::k(flag)) {
-            Some(Value::Bool(_)) => {}
+            Some(b) if matches!(b.kind, ValueKind::Bool(_)) => {}
             Some(other) => {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(other, format!(
                     "field {}: :default :justification :{} must be a boolean, got {}",
                     name,
                     flag,
@@ -315,7 +327,7 @@ fn validate_default_record(name: &str, spec: &Value) -> Result<(), Refusal> {
                 )))
             }
             None => {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(justification_v.unwrap_or(default), format!(
                     "field {}: :default :justification missing :{} (default-safety record must be complete)",
                     name, flag
                 )))
@@ -334,7 +346,7 @@ fn validate_barriers(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
     let barriers = d
         .get("barriers")
         .and_then(|b| b.as_map())
-        .ok_or_else(|| Refusal::presence("declaration: missing or non-map :barriers"))?;
+        .ok_or_else(|| Refusal::presence(d, "declaration: missing or non-map :barriers"))?;
     for (name, barrier) in barriers {
         let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
         validate_barrier_kind(name, barrier)?;
@@ -350,9 +362,9 @@ fn validate_barrier_kind(name: &str, barrier: &Value) -> Result<(), Refusal> {
     let bk = barrier
         .get("kind")
         .and_then(|v| v.as_sym())
-        .ok_or_else(|| Refusal::presence(format!("barrier {}: missing :kind", name)))?;
+        .ok_or_else(|| Refusal::presence(barrier, format!("barrier {}: missing :kind", name)))?;
     if barrier_kind(bk).is_none() {
-        return Err(Refusal::presence(format!("barrier {}: unknown :kind {:?}", name, bk.name)));
+        return Err(Refusal::presence(barrier, format!("barrier {}: unknown :kind {:?}", name, bk.name)));
     }
     Ok(())
 }
@@ -361,9 +373,9 @@ fn barrier_preconditions<'a>(name: &str, barrier: &'a Value) -> Result<&'a [Valu
     let pre = barrier
         .get("preconditions")
         .and_then(|p| p.as_vector())
-        .ok_or_else(|| Refusal::presence(format!("barrier {}: missing or non-vector :preconditions", name)))?;
+        .ok_or_else(|| Refusal::presence(barrier, format!("barrier {}: missing or non-vector :preconditions", name)))?;
     if pre.is_empty() {
-        return Err(Refusal::presence(format!("barrier {}: empty :preconditions (fail-closed: an empty barrier is malformed, not trivially satisfied)", name)));
+        return Err(Refusal::presence(barrier, format!("barrier {}: empty :preconditions (fail-closed: an empty barrier is malformed, not trivially satisfied)", name)));
     }
     Ok(pre)
 }
@@ -372,11 +384,11 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
     let machine = p
         .get("machine")
         .and_then(|m| m.as_sym())
-        .ok_or_else(|| Refusal::presence(format!("barrier {} precondition {}: missing :machine", name, i)))?;
+        .ok_or_else(|| Refusal::presence(p, format!("barrier {} precondition {}: missing :machine", name, i)))?;
     let def = t.machines.get(machine);
     match def {
         None => {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(p, format!(
                 "barrier {} precondition {}: machine {:?} not in machine table (fail-closed, EDGE-001)",
                 name, i, machine.name
             )))
@@ -385,7 +397,7 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
         // referencing it refuses loudly and attributably instead of trapping
         // bootstrap (census qwen's empty-machine catch-22).
         Some(d) if d.declared_empty => {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(p, format!(
                 "barrier {} precondition {}: machine {:?} is declared-empty (no machinery behind it in this version)",
                 name, i, machine.name
             )))
@@ -400,7 +412,7 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
             if let Some(st) = p.get("state").and_then(|v| v.as_sym()) {
                 if !d.outcomes.iter().any(|o| o.name == st.name) {
                     let vocab: Vec<String> = d.outcomes.iter().map(|o| format!(":{}", o.name)).collect();
-                    return Err(Refusal::presence(format!(
+                    return Err(Refusal::presence(p, format!(
                         "barrier {} precondition {}: :state :{} is not in {}'s outcome vocabulary ({}) — the precondition can never be met (inv-3)",
                         name, i, st.name, machine.name, vocab.join(" ")
                     )));
@@ -411,9 +423,9 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
     let pred = p
         .get("predicate")
         .and_then(|v| v.as_sym())
-        .ok_or_else(|| Refusal::presence(format!("barrier {} precondition {}: missing :predicate", name, i)))?;
+        .ok_or_else(|| Refusal::presence(p, format!("barrier {} precondition {}: missing :predicate", name, i)))?;
     let class = PredicateClass::from_sym(pred).ok_or_else(|| {
-        Refusal::presence(format!(
+        Refusal::presence(p, format!(
             "barrier {} precondition {}: unknown :predicate {:?} (closed vocabulary)",
             name, i, pred.name
         ))
@@ -432,7 +444,7 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
     for refkey in ["declared", "extracted", "field", "not"] {
         if let Some(rv) = p.get(refkey) {
             if rv.as_sym().is_none() {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(rv, format!(
                     "barrier {} precondition {}: :{} must be a field reference keyword",
                     name, i, refkey
                 )));
@@ -451,7 +463,7 @@ fn validate_companions(name: &str, i: usize, p: &Value, class: PredicateClass) -
     match class {
         PredicateClass::NonEmptiness => {
             if p.get("field").is_none() {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(p, format!(
                     "barrier {} precondition {}: :non-empty-set requires :field (the set it checks)",
                     name, i
                 )));
@@ -459,13 +471,13 @@ fn validate_companions(name: &str, i: usize, p: &Value, class: PredicateClass) -
         }
         PredicateClass::Verification => {
             if p.get("field").is_none() {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(p, format!(
                     "barrier {} precondition {}: :verification requires :field (the evidence it judges)",
                     name, i
                 )));
             }
             if p.get("not").is_none() {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(p, format!(
                     "barrier {} precondition {}: :verification requires :not (its failure condition)",
                     name, i
                 )));
@@ -473,13 +485,13 @@ fn validate_companions(name: &str, i: usize, p: &Value, class: PredicateClass) -
         }
         PredicateClass::Consistency => {
             if p.get("declared").is_none() {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(p, format!(
                     "barrier {} precondition {}: :consistency requires :declared (the declared side of the comparison)",
                     name, i
                 )));
             }
             if p.get("extracted").is_none() {
-                return Err(Refusal::presence(format!(
+                return Err(Refusal::presence(p, format!(
                     "barrier {} precondition {}: :consistency requires :extracted (the extracted side of the comparison)",
                     name, i
                 )));
@@ -498,11 +510,11 @@ fn validate_bounds(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
     if p.get("wait").is_none() {
         return Ok(());
     }
-    let bounds = p
-        .get("bounds")
+    let bounds_v = p.get("bounds");
+    let bounds = bounds_v
         .and_then(|b| b.as_map())
         .ok_or_else(|| {
-            Refusal::presence(format!(
+            Refusal::presence(p, format!(
                 "barrier {} precondition {}: :wait without :bounds (inv-4: an unbounded wait is a refusal, not an implementation detail)",
                 name, i
             ))
@@ -511,7 +523,7 @@ fn validate_bounds(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
         .get(&Value::k("max-wait"))
         .and_then(|v| v.as_str())
         .ok_or_else(|| {
-            Refusal::presence(format!(
+            Refusal::presence(bounds_v.unwrap_or(p), format!(
                 "barrier {} precondition {}: :bounds :max-wait must be a duration string (ISO-8601)",
                 name, i
             ))
@@ -520,14 +532,14 @@ fn validate_bounds(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
         .get(&Value::k("on-expiry"))
         .and_then(|v| v.as_sym())
         .ok_or_else(|| {
-            Refusal::presence(format!(
+            Refusal::presence(bounds_v.unwrap_or(p), format!(
                 "barrier {} precondition {}: :bounds missing :on-expiry (a bound whose expiry policy is undeclared is not a bound)",
                 name, i
             ))
         })?;
     match (expiry.ns.as_deref(), expiry.name.as_str()) {
         (None, "refuse") | (None, "escalate") => Ok(()),
-        _ => Err(Refusal::presence(format!(
+        _ => Err(Refusal::presence(bounds_v.unwrap_or(p), format!(
             "barrier {} precondition {}: unknown :on-expiry {:?} (closed vocabulary: refuse, escalate)",
             name, i, expiry.name
         ))),
@@ -547,7 +559,7 @@ fn validate_relation(name: &str, i: usize, p: &Value, class: PredicateClass) -> 
     };
     match (rel.ns.as_deref(), rel.name.as_str()) {
         (None, "equal") | (None, "mutually-exclusive") | (None, "superset-of") | (None, "unique") => Ok(()),
-        _ => Err(Refusal::presence(format!(
+        _ => Err(Refusal::presence(p, format!(
             "barrier {} precondition {}: unknown :relation {:?} (closed: equal, mutually-exclusive, superset-of, unique)",
             name, i, rel.name
         ))),
@@ -561,13 +573,13 @@ fn validate_relation(name: &str, i: usize, p: &Value, class: PredicateClass) -> 
 fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
     if let Some(sa) = p.get("stale-after") {
         if class != PredicateClass::Freshness {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(sa, format!(
                 "barrier {} precondition {}: :stale-after only applies to :freshness predicates",
                 name, i
             )));
         }
         if sa.as_str().is_none() {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(sa, format!(
                 "barrier {} precondition {}: :stale-after must be a duration string (ISO-8601)",
                 name, i
             )));
@@ -575,20 +587,20 @@ fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateCla
     }
     if let Some(ob) = p.get("ordered-by") {
         if ob.as_sym().is_none() {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(ob, format!(
                 "barrier {} precondition {}: :ordered-by must be a field reference keyword",
                 name, i
             )));
         }
     }
     if class != PredicateClass::Consistency && p.get("relation").is_some() {
-        return Err(Refusal::presence(format!(
+        return Err(Refusal::presence(p, format!(
             "barrier {} precondition {}: :relation only applies to :consistency predicates",
             name, i
         )));
     }
     if class != PredicateClass::Enforcement && p.get("propagation").is_some() {
-        return Err(Refusal::presence(format!(
+        return Err(Refusal::presence(p, format!(
             "barrier {} precondition {}: :propagation only applies to :enforcement predicates",
             name, i
         )));
@@ -599,8 +611,8 @@ fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateCla
     // ignored (the failure-open direction).
     if class != PredicateClass::Authorization {
         for key in ["approved", "principal", "session-kind"] {
-            if p.get(key).is_some() {
-                return Err(Refusal::presence(format!(
+            if let Some(kv) = p.get(key) {
+                return Err(Refusal::presence(kv, format!(
                     "barrier {} precondition {}: :{} only applies to :authorization predicates (inv-10)",
                     name, i, key
                 )));
@@ -617,7 +629,7 @@ fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateCla
 fn validate_state_shape(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
     if let Some(st) = p.get("state") {
         if st.as_sym().is_none() {
-            return Err(Refusal::presence(format!(
+            return Err(Refusal::presence(st, format!(
                 "barrier {} precondition {}: :state must be a symbol/keyword (machine state)",
                 name, i
             )));
@@ -635,7 +647,7 @@ fn validate_authorization(name: &str, i: usize, p: &Value, class: PredicateClass
         return Ok(());
     }
     if let Some(approved) = p.get("approved") {
-        return Err(Refusal::presence(format!(
+        return Err(Refusal::presence(approved, format!(
             "barrier {} precondition {}: :approved ({}) is not principal identity (inv-10: authorization is an identifier — :principal + :session-kind, never a checked flag)",
             name,
             i,
@@ -646,7 +658,7 @@ fn validate_authorization(name: &str, i: usize, p: &Value, class: PredicateClass
         p.get(refkey)
             .and_then(|v| v.as_sym())
             .ok_or_else(|| {
-                Refusal::presence(format!(
+                Refusal::presence(p, format!(
                     "barrier {} precondition {}: :authorization requires :{} as a field reference keyword (inv-10: approval without principal identity refuses)",
                     name, i, refkey
                 ))
@@ -664,12 +676,12 @@ fn validate_propagation(name: &str, i: usize, p: &Value, class: PredicateClass) 
     }
     match p.get("propagation") {
         Some(v) if v.as_sym().is_some() => Ok(()),
-        Some(other) => Err(Refusal::presence(format!(
+        Some(other) => Err(Refusal::presence(other, format!(
             "barrier {} precondition {}: :propagation must be a field reference keyword, got {}",
             name, i,
             short(other)
         ))),
-        None => Err(Refusal::presence(format!(
+        None => Err(Refusal::presence(p, format!(
             "barrier {} precondition {}: :enforcement requires :propagation (the declared chain carrying the verdict to the transition guard)",
             name, i
         ))),

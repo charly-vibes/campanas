@@ -18,7 +18,7 @@
 use campanas_checker::compare::evaluate;
 use campanas_checker::read::read;
 use campanas_checker::schema::{validate_declaration, validate_table, MachineTable, PredicateClass};
-use campanas_checker::value::{k, Value};
+use campanas_checker::value::{k, Value, ValueKind};
 use campanas_checker::verdict::{EvidenceState, Verdict};
 
 // --- fixtures -----------------------------------------------------------------
@@ -282,9 +282,9 @@ fn state_mismatch_refuses_naming_that_machine() {
     );
     let mut b = read(&good_bundle()).expect("bundle parses");
     // M-gate observed :red instead of the required :green
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let machines = m.get_mut(&k("machines")).expect("machines");
-        if let Value::Map(mm) = machines {
+        if let ValueKind::Map(mm) = &mut machines.kind {
             mm.insert(
                 k("M-gate"),
                 read(&machine_entry(":red", ":known")).expect("entry parses"),
@@ -390,7 +390,7 @@ fn proceed_without_attempt_id_still_records() {
       :barriers {:flip {:kind :locked :preconditions [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}";
     let v = check(d_text, &good_bundle());
     let record = expect_proceed(v, "green path without attempt id");
-    assert_eq!(record.get("attempt"), Some(&Value::Nil));
+    assert_eq!(record.get("attempt"), Some(&Value::Nil()));
 }
 
 // --- evaluation: inv-10 authorization ---------------------------------------------
@@ -423,9 +423,9 @@ fn enforcement_diff_refuses_ran_but_did_not_enforce() {
         &locked("{:machine :M-flip :state :base-verified :predicate :enforcement :propagation :flip-mechanism :extracted :enforcement-chain}"),
     ));
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             // the executor swallows the gate's verdict (census B6): a print,
             // not the declared exec-hook propagation
             em.insert(
@@ -468,9 +468,9 @@ fn freshness_within_window_proceeds() {
 #[test]
 fn freshness_past_window_refuses_stale() {
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             em.insert(
                 k("credential-liveness"),
                 read("{:evidence-state :known :value \"live\" :source \"vault\" :observed-at \"2026-12-03T10:00:00Z\"}").unwrap(),
@@ -486,9 +486,9 @@ fn freshness_past_window_refuses_stale() {
 #[test]
 fn freshness_without_observed_at_refuses_presence() {
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             em.insert(
                 k("credential-liveness"),
                 read("{:evidence-state :known :value \"live\" :source \"vault\"}").unwrap(),
@@ -502,7 +502,7 @@ fn freshness_without_observed_at_refuses_presence() {
 #[test]
 fn freshness_without_reference_time_refuses_presence() {
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         m.remove(&k("reference-time"));
     }
     let r = expect_refuse(
@@ -606,9 +606,9 @@ fn relation_decl(relation: Option<&str>) -> String {
 fn relation_mutually_exclusive_disjoint_proceeds() {
     // declared gate-set #{:test-suite} vs extracted #{:canary-read}: disjoint
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             em.insert(
                 k("live-gate-table"),
                 read("{:evidence-state :known :value #{:canary-read} :source \"p\" :observed-at \"2026-12-03T11:00:00Z\"}").unwrap(),
@@ -635,9 +635,9 @@ fn relation_mutually_exclusive_overlap_refuses() {
 fn relation_superset_of_complete_proceeds() {
     // extracted ⊇ declared: live gate table carries everything declared
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             em.insert(
                 k("live-gate-table"),
                 read("{:evidence-state :known :value #{:test-suite :canary-read} :source \"p\" :observed-at \"2026-12-03T11:00:00Z\"}").unwrap(),
@@ -654,9 +654,9 @@ fn relation_superset_of_complete_proceeds() {
 fn relation_superset_of_missing_element_refuses() {
     // live gate table lost :test-suite — incomplete extraction refuses
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             em.insert(
                 k("live-gate-table"),
                 read("{:evidence-state :known :value #{:canary-read} :source \"p\" :observed-at \"2026-12-03T11:00:00Z\"}").unwrap(),
@@ -673,9 +673,9 @@ fn relation_superset_of_missing_element_refuses() {
 #[test]
 fn relation_unique_duplicates_refuse() {
     let mut b = read(&good_bundle()).unwrap();
-    if let Value::Map(m) = &mut b {
+    if let ValueKind::Map(m) = &mut b.kind {
         let ex = m.get_mut(&k("extracted")).unwrap();
-        if let Value::Map(em) = ex {
+        if let ValueKind::Map(em) = &mut ex.kind {
             // vectors keep duplicates; sets cannot — a duplicate-bearing
             // extracted vector violates :unique
             em.insert(

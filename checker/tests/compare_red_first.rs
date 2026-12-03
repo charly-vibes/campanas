@@ -121,6 +121,10 @@ fn inv6_refuses_gate_set_mismatch() {
     assert_eq!(r.predicate, PredicateClass::Consistency);
     assert!(r.detail.contains("inv-6"), "detail must name inv-6: {}", r.detail);
     assert!(r.detail.contains("M-config"), "detail must name the machine: {}", r.detail);
+    // Parsed inputs: the inv-6 origin names the DECLARED side's value —
+    // line 4 of the declaration text (the :gate-set field value).
+    let origin = r.origin.expect("parsed inputs carry an origin");
+    assert_eq!(origin.line, 4, "origin names the declared value's line: {:?}", origin);
 }
 
 #[test]
@@ -276,12 +280,12 @@ fn read_round_trips_constructor_tree() {
         (k("n"), Value::Int(3)),
         (k("flag"), Value::Bool(true)),
         (k("f"), Value::FloatBits(1.5f64.to_bits())),
-        (k("nothing"), Value::Nil),
+        (k("nothing"), Value::Nil()),
         (k("v"), vec(vec![k("a"), k("b")])),
         (k("m"), map(vec![(k("inner"), Value::Int(1))])),
         (
             k("when"),
-            Value::Tagged { tag: k("inst").as_sym().unwrap().clone(), value: Box::new(Value::Str("2026-12-03T00:00:00Z".into())) },
+            Value::Tagged(k("inst").as_sym().unwrap().clone(), Box::new(Value::Str("2026-12-03T00:00:00Z".into()))),
         ),
     ]);
     assert_eq!(parsed, expected, "parsed text must equal the constructor tree");

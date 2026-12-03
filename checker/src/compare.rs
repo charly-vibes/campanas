@@ -97,9 +97,17 @@
 
 use crate::schema::{MachineTable, PredicateClass, Refusal};
 use crate::time::{parse_duration, parse_timestamp};
-use crate::value::{Sym, Value};
-use crate::verdict::{record_event, EvidenceState, RefusalVerdict, Verdict};
+use crate::value::{Sym, Value, ValueKind};
+use crate::verdict::{record_event, EvidenceState, Input, Origin, RefusalVerdict, Verdict};
 
+/// Origin rule (campanas-7se): a compare refusal's origin names the
+/// DECLARED side's value — a contradiction is the world diverging from the
+/// declaration, so the declaration's line is where an operator looks —
+/// except when the offender lives only in the bundle (absent or malformed
+/// surface entry, unknown/stale evidence, `:unique` duplicates, registry
+/// contents), where the extracted side's span names the file. Values built
+/// by fixtures carry no span; the origin degrades to `None` and the stderr
+/// line keeps its shape without a file:line.
 /// Full check: structural barrier rules, then every precondition in
 /// declared order. `Proceed` carries the attempt's record event (inv-8
 /// records green attempts too); `Refuse` names the first unmet machine.
@@ -120,7 +128,11 @@ pub fn check_comparisons(
 ) -> Result<(), Refusal> {
     match evaluate(declaration, table, bundle) {
         Verdict::Proceed { .. } => Ok(()),
-        Verdict::Refuse(r) => Err(Refusal { predicate: r.predicate_class, detail: r.detail }),
+        Verdict::Refuse(r) => Err(Refusal {
+            predicate: r.predicate_class,
+            detail: r.detail,
+            origin: r.origin.map(|o| o.span),
+        }),
     }
 }
 
@@ -133,7 +145,7 @@ fn check_all(
     let barriers = declaration
         .get("barriers")
         .and_then(|b| b.as_map())
-        .ok_or_else(|| refuse_none(PredicateClass::Presence, "compare: declaration missing or non-map :barriers", record))?;
+        .ok_or_else(|| refuse_none(PredicateClass::Presence, "compare: declaration missing or non-map :barriers", origin_declared(declaration), record))?;
     let kind = declaration
         .get("operation")
         .and_then(|o| o.get("kind"))
@@ -142,7 +154,7 @@ fn check_all(
 
     // C1: kind-keyed required/forbidden barriers (structural, before any
     // precondition evaluation).
-    check_kind_barriers(kind.as_str(), barriers, record)?;
+    check_kind_barriers(kind.as_str(), barriers, origin_declared(declaration), record)?;
 
     for (barrier_name, barrier) in barriers {
         let barrier_name = sym_name(barrier_name);
@@ -150,12 +162,12 @@ fn check_all(
         let pre = barrier
             .get("preconditions")
             .and_then(|p| p.as_vector())
-            .ok_or_else(|| refuse_none(PredicateClass::Presence, format!("barrier {}: missing or non-vector :preconditions", barrier_name).as_str(), record))?;
+            .ok_or_else(|| refuse_none(PredicateClass::Presence, format!("barrier {}: missing or non-vector :preconditions", barrier_name).as_str(), origin_declared(barrier), record))?;
 
         // Join shapes (§Barrier evaluation): locked joins assert the
         // lock-held state; unlockable joins carry post-join re-verification
         // AND a pre-declared rollback path.
-        check_join_shapes(barrier_kind.as_str(), &barrier_name, pre, record)?;
+        check_join_shapes(barrier_kind.as_str(), &barrier_name, pre, origin_declared(barrier), record)?;
 
         for (i, p) in pre.iter().enumerate() {
             eval_precondition(declaration, bundle, barrier_kind.as_str(), kind.as_str(), &barrier_name, i, p, record)?;
@@ -166,7 +178,7 @@ fn check_all(
 
 /// C1 provisional kind→barrier mapping; the transition home machines name
 /// the structural refusals (inv-1: nothing gates the transition).
-fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, Value>, record: &Value) -> Result<(), Box<RefusalVerdict>> {
+fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, Value>, origin: Option<Origin>, record: &Value) -> Result<(), Box<RefusalVerdict>> {
     let has = |name: &str| barriers.keys().any(|k| sym_name(k) == name);
     let m_flip = Sym::parse("M-flip");
     let m_restore = Sym::parse("M-restore");
@@ -179,6 +191,7 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
                     PredicateClass::Presence,
                     EvidenceState::Declared,
                     format!("inv-1 (machine M-flip): {} requires a :flip barrier — nothing gates the transition before mutation (refusal before mutation)", kind),
+                    origin,
                     record,
                 ));
             }
@@ -191,6 +204,7 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
                     PredicateClass::Presence,
                     EvidenceState::Declared,
                     ":rollback requires a :restore barrier — the undo path must be gated, not assumed".into(),
+                    origin,
                     record,
                 ));
             }
@@ -201,6 +215,7 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
                     PredicateClass::Presence,
                     EvidenceState::Declared,
                     ":rollback requires a :verify barrier — a restore nobody re-checks is a wish".into(),
+                    origin,
                     record,
                 ));
             }
@@ -219,6 +234,7 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
                         PredicateClass::Verification,
                         EvidenceState::Declared,
                         "inv-7: the :restore barrier must carry a :verification precondition — restore is verified, not declared (drill evidence required)".to_string(),
+                        origin_declared(barrier),
                         record,
                     ));
                 }
@@ -232,16 +248,19 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
                     PredicateClass::Presence,
                     EvidenceState::Declared,
                     ":rehearsal requires a :rehearsal barrier against a non-live target (record event required, no flip)".into(),
+                    origin,
                     record,
                 ));
             }
             if has("flip") {
+                let flip = barriers.iter().find(|(k, _)| sym_name(k) == "flip").map(|(_, b)| b);
                 return Err(refuse(
                     Some(m_flip),
                     "inv-1",
                     PredicateClass::Presence,
                     EvidenceState::Declared,
                     "rehearsal must not carry a :flip barrier — a rehearsal is no-flip (D2)".into(),
+                    flip.and_then(origin_declared),
                     record,
                 ));
             }
@@ -254,7 +273,7 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
 /// Locked joins need the lock-held `:state` assertion (inv-2); unlockable
 /// joins need post-join re-verification AND the pre-declared rollback path
 /// (inv-12).
-fn check_join_shapes(barrier_kind: &str, barrier_name: &str, pre: &[Value], record: &Value) -> Result<(), Box<RefusalVerdict>> {
+fn check_join_shapes(barrier_kind: &str, barrier_name: &str, pre: &[Value], origin: Option<Origin>, record: &Value) -> Result<(), Box<RefusalVerdict>> {
     let first_machine = || {
         pre.first()
             .and_then(|p| p.get("machine"))
@@ -274,6 +293,7 @@ fn check_join_shapes(barrier_kind: &str, barrier_name: &str, pre: &[Value], reco
                         first_machine().map(|s| s.name),
                         barrier_name
                     ),
+                    origin,
                     record,
                 ));
             }
@@ -296,6 +316,7 @@ fn check_join_shapes(barrier_kind: &str, barrier_name: &str, pre: &[Value], reco
                         first_machine().map(|s| s.name),
                         barrier_name
                     ),
+                    origin,
                     record,
                 ));
             }
@@ -339,6 +360,7 @@ fn eval_precondition(
                         "inv-9 (machine M-flip): barrier {} precondition {} — bootstrap gates M-flip on post-live state :{}; there is no previous live release (first deploy is first-class)",
                         barrier, i, state.name
                     ),
+                    origin_declared(p),
                     record,
                 ));
             }
@@ -365,6 +387,7 @@ fn eval_precondition(
             PredicateClass::Presence,
             EvidenceState::Unknown,
             format!("barrier {} precondition {}: unknown predicate :{} (closed vocabulary)", barrier, i, other),
+            origin_declared(p),
             record,
         )),
     }
@@ -393,6 +416,7 @@ fn check_state_clause(
     } else {
         ("inv-1", PredicateClass::Presence, PredicateClass::Enforcement)
     };
+    let machines_v = bundle.get("machines").unwrap_or(bundle);
     let entry = bundle.get("machines").and_then(|m| lookup(m, machine_name));
     let Some(entry) = entry else {
         return Err(refuse(
@@ -404,6 +428,7 @@ fn check_state_clause(
                 "{} (machine {}): barrier {} precondition {} — no observed state for the machine in the bundle; the required state :{} cannot be confirmed (fail-closed)",
                 inv, machine_name, barrier, i, required
             ),
+            origin_extracted(machines_v),
             record,
         ));
     };
@@ -419,6 +444,7 @@ fn check_state_clause(
                     "barrier {} precondition {}: machine-state entry for {} is malformed — missing :evidence-state (bundle shape)",
                     barrier, i, machine_name
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -433,6 +459,7 @@ fn check_state_clause(
                     "{} (machine {}): barrier {} precondition {} — machine state evidence is :{}, cannot confirm state :{} (fail-closed)",
                     inv, machine_name, barrier, i, other, required
                 ),
+                origin_extracted(entry),
                 record,
             ));
         }
@@ -450,6 +477,7 @@ fn check_state_clause(
                     "barrier {} precondition {}: machine-state entry for {} is malformed — missing :state (bundle shape)",
                     barrier, i, machine_name
                 ),
+                origin_extracted(entry),
                 record,
             )
         })?;
@@ -469,6 +497,7 @@ fn check_state_clause(
                 required,
                 if barrier_kind == "locked" { " (the lock-held assertion)" } else { "" }
             ),
+            origin_declared(state_v),
             record,
         ));
     }
@@ -488,7 +517,7 @@ fn eval_non_empty_set(
     let field = p
         .get("field")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :non-empty-set missing :field", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :non-empty-set missing :field", barrier, i), origin_declared(p), record))?;
     let value = resolve_declared(declaration, &field).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "schema",
@@ -498,12 +527,13 @@ fn eval_non_empty_set(
                 "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
                 barrier, i, field
             ),
+            origin_declared(p),
             record,
         )
     })?;
-    let empty = match value {
-        Value::Set(s) => s.is_empty(),
-        Value::Vector(v) => v.is_empty(),
+    let empty = match &value.kind {
+        ValueKind::Set(s) => s.is_empty(),
+        ValueKind::Vector(v) => v.is_empty(),
         // Fail-closed: a non-collection cannot witness non-emptiness.
         _ => true,
     };
@@ -516,6 +546,7 @@ fn eval_non_empty_set(
                 "inv-13 (machine {}): barrier {} precondition {} field {:?} is empty ({}) — non-empty-set violated",
                 machine, barrier, i, field, short(value)
             ),
+            origin_declared(value),
             record,
         ))
     } else {
@@ -536,15 +567,16 @@ fn eval_consistency(
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
     let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
-    let extracted = bundle.get("extracted").unwrap_or(&Value::Nil);
+    let nil = Value::Nil();
+    let extracted = bundle.get("extracted").unwrap_or(&nil);
     let declared_key = p
         .get("declared")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :declared", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :declared", barrier, i), origin_declared(p), record))?;
     let surface = p
         .get("extracted")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :extracted", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :extracted", barrier, i), origin_declared(p), record))?;
     let declared = resolve_declared(declaration, &declared_key).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "schema",
@@ -554,6 +586,7 @@ fn eval_consistency(
                 "barrier {} precondition {}: :declared {:?} does not resolve to a declared field",
                 barrier, i, declared_key
             ),
+            origin_declared(p),
             record,
         )
     })?;
@@ -568,6 +601,7 @@ fn eval_consistency(
                 "{} (machine {}): barrier {} precondition {} — extraction surface {:?} absent from bundle — evidence unknown (fail-closed)",
                 invariant(declared), machine, barrier, i, surface
             ),
+            origin_extracted(extracted),
             record,
         )
     })?;
@@ -580,6 +614,7 @@ fn eval_consistency(
                 "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
                 barrier, i, surface
             ),
+            origin_extracted(entry),
             record,
         )
     })?;
@@ -595,6 +630,7 @@ fn eval_consistency(
                     "{} (machine {}): barrier {} precondition {} — extraction surface {:?} evidence-state :unknown — cannot compare non-known evidence (fail-closed)",
                     invariant(declared), machine, barrier, i, surface
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -607,6 +643,7 @@ fn eval_consistency(
                     "{} (machine {}): barrier {} precondition {} — extraction surface {:?} evidence-state :{} — cannot compare non-known evidence (fail-closed)",
                     invariant(declared), machine, barrier, i, surface, other
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -620,6 +657,7 @@ fn eval_consistency(
                 "barrier {} precondition {}: bundle surface {:?} malformed — missing :value (bundle shape)",
                 barrier, i, surface
             ),
+            origin_extracted(entry),
             record,
         )
     })?;
@@ -638,6 +676,7 @@ fn eval_consistency(
                         "{} (machine {}): barrier {} precondition {} — declared {} != extracted {}",
                         invariant(declared), machine, barrier, i, short(declared), short(extracted_value)
                     ),
+                    origin_declared(declared),
                     record,
                 ))
             }
@@ -660,6 +699,7 @@ fn eval_consistency(
                             "{} (machine {}): barrier {} precondition {} — :mutually-exclusive violated, shared entries {}",
                             invariant(declared), machine, barrier, i, overlap.join(", ")
                         ),
+                        origin_declared(declared),
                         record,
                     ))
                 }
@@ -674,6 +714,7 @@ fn eval_consistency(
                             "{} (machine {}): barrier {} precondition {} — :mutually-exclusive violated: both sides are {}",
                             invariant(declared), machine, barrier, i, short(declared)
                         ),
+                        origin_declared(declared),
                         record,
                     ))
                 } else {
@@ -697,6 +738,7 @@ fn eval_consistency(
                                 "{} (machine {}): barrier {} precondition {} — :superset-of violated, extracted is missing {}",
                                 invariant(declared), machine, barrier, i, missing.join(", ")
                             ),
+                            origin_declared(declared),
                             record,
                         ))
                     }
@@ -709,6 +751,7 @@ fn eval_consistency(
                         "{} (machine {}): barrier {} precondition {} — :superset-of compares collections, got declared {} vs extracted {}",
                         invariant(declared), machine, barrier, i, short(declared), short(extracted_value)
                     ),
+                    origin_declared(p),
                     record,
                 )),
             }
@@ -734,6 +777,7 @@ fn eval_consistency(
                             "{} (machine {}): barrier {} precondition {} — :unique violated, duplicate extracted entry {}",
                             invariant(declared), machine, barrier, i, d
                         ),
+                        origin_extracted(extracted_value),
                         record,
                     )),
                     None => Ok(()),
@@ -747,6 +791,7 @@ fn eval_consistency(
                     "{} (machine {}): barrier {} precondition {} — :unique compares collections, got extracted {}",
                     invariant(declared), machine, barrier, i, short(extracted_value)
                 ),
+                origin_extracted(extracted_value),
                 record,
             )),
         },
@@ -758,6 +803,7 @@ fn eval_consistency(
                 "barrier {} precondition {}: unknown :relation :{} (closed: equal, mutually-exclusive, superset-of, unique)",
                 barrier, i, other
             ),
+            origin_declared(p),
             record,
         )),
     }
@@ -777,7 +823,8 @@ fn eval_feasibility(
     let wait = p
         .get("wait")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :feasibility missing :wait (a feasibility check names the bounded read it requires evidence of)", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :feasibility missing :wait (a feasibility check names the bounded read it requires evidence of)", barrier, i), origin_declared(p), record))?;
+    let extracted_v = bundle.get("extracted").unwrap_or(bundle);
     let entry = bundle.get("extracted").and_then(|e| lookup(e, &wait));
     let Some(entry) = entry else {
         return Err(refuse(machine_sym.clone(),
@@ -788,6 +835,7 @@ fn eval_feasibility(
                 "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} has no known evidence in the bundle (fail-closed)",
                 machine, barrier, i, wait
             ),
+            origin_extracted(extracted_v),
             record,
         ));
     };
@@ -801,6 +849,7 @@ fn eval_feasibility(
                 "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} evidence is :unknown (fail-closed)",
                 machine, barrier, i, wait
             ),
+            origin_extracted(entry),
             record,
         )),
         Some(other) => Err(refuse(machine_sym.clone(),
@@ -811,6 +860,7 @@ fn eval_feasibility(
                 "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} evidence is :{} (fail-closed)",
                 machine, barrier, i, wait, other
             ),
+            origin_extracted(entry),
             record,
         )),
         None => Err(refuse(machine_sym.clone(),
@@ -821,6 +871,7 @@ fn eval_feasibility(
                 "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
                 barrier, i, wait
             ),
+            origin_extracted(entry),
             record,
         )),
     }
@@ -841,11 +892,11 @@ fn eval_freshness(
     let surface = p
         .get("extracted")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :freshness missing :extracted (the surface whose observed-at is checked)", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :freshness missing :extracted (the surface whose observed-at is checked)", barrier, i), origin_declared(p), record))?;
     let window_s = p
         .get("stale-after")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :freshness missing :stale-after (the declared freshness window)", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :freshness missing :stale-after (the declared freshness window)", barrier, i), origin_declared(p), record))?;
     let window = parse_duration(window_s).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "schema",
@@ -855,9 +906,11 @@ fn eval_freshness(
                 "barrier {} precondition {}: :stale-after {:?} is not an ISO-8601 duration",
                 barrier, i, window_s
             ),
+            origin_declared(p),
             record,
         )
     })?;
+    let extracted_v = bundle.get("extracted").unwrap_or(bundle);
     let entry = bundle
         .get("extracted")
         .and_then(|e| lookup(e, &surface))
@@ -870,6 +923,7 @@ fn eval_freshness(
                     "inv-14 (machine {}): barrier {} precondition {} — freshness surface {:?} absent from bundle (fail-closed)",
                     machine, barrier, i, surface
                 ),
+                origin_extracted(extracted_v),
                 record,
             )
         })?;
@@ -884,6 +938,7 @@ fn eval_freshness(
                     "inv-14 (machine {}): barrier {} precondition {} — freshness surface {:?} evidence is :{} (fail-closed)",
                     machine, barrier, i, surface, other
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -896,6 +951,7 @@ fn eval_freshness(
                     "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
                     barrier, i, surface
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -912,6 +968,7 @@ fn eval_freshness(
                     "barrier {} precondition {}: freshness surface {:?} lacks :observed-at — a freshness-checked field without a timestamp refuses (fail-closed, time-as-data)",
                     barrier, i, surface
                 ),
+                origin_extracted(entry),
                 record,
             )
         })?;
@@ -924,6 +981,7 @@ fn eval_freshness(
                 "barrier {} precondition {}: :observed-at {:?} is not an RFC3339 timestamp",
                 barrier, i, observed_s
             ),
+            origin_extracted(entry),
             record,
         )
     })?;
@@ -939,6 +997,7 @@ fn eval_freshness(
                     "barrier {} precondition {}: bundle lacks :reference-time — freshness is computed from data and there is no reference moment (fail-closed)",
                     barrier, i
                 ),
+                origin_extracted(bundle),
                 record,
             )
         })?;
@@ -951,6 +1010,7 @@ fn eval_freshness(
                 "barrier {} precondition {}: :reference-time {:?} is not an RFC3339 timestamp",
                 barrier, i, ref_s
             ),
+            origin_extracted(bundle),
             record,
         )
     })?;
@@ -964,6 +1024,7 @@ fn eval_freshness(
                 "inv-14 (machine {}): barrier {} precondition {} — evidence observed {} is {}s old at reference {}: the declared window {:?} ({}s) is exceeded; the evidence is stale",
                 machine, barrier, i, observed_s, age, ref_s, window_s, window
             ),
+            origin_extracted(entry),
             record,
         ))
     } else {
@@ -986,11 +1047,11 @@ fn eval_enforcement(
     let prop_ref = p
         .get("propagation")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :propagation (the declared chain carrying the gate's verdict to the transition guard)", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :propagation (the declared chain carrying the gate's verdict to the transition guard)", barrier, i), origin_declared(p), record))?;
     let surface = p
         .get("extracted")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :extracted — a propagation without a diff target is a promise, not a gate (inv-11)", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :extracted — a propagation without a diff target is a promise, not a gate (inv-11)", barrier, i), origin_declared(p), record))?;
     let declared = resolve_declared(declaration, &prop_ref).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "inv-11",
@@ -1000,9 +1061,11 @@ fn eval_enforcement(
                 "inv-11 (machine {}): barrier {} precondition {} — :propagation {:?} does not resolve to a declared field",
                 machine, barrier, i, prop_ref
             ),
+            origin_declared(p),
             record,
         )
     })?;
+    let extracted_v = bundle.get("extracted").unwrap_or(bundle);
     let entry = bundle.get("extracted").and_then(|e| lookup(e, &surface)).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "inv-11",
@@ -1012,6 +1075,7 @@ fn eval_enforcement(
                 "inv-11 (machine {}): barrier {} precondition {} — enforcement surface {:?} absent from bundle; cannot confirm the declared chain enforces (fail-closed)",
                 machine, barrier, i, surface
             ),
+            origin_extracted(extracted_v),
             record,
         )
     })?;
@@ -1026,6 +1090,7 @@ fn eval_enforcement(
                     "inv-11 (machine {}): barrier {} precondition {} — enforcement surface {:?} evidence is :{} (fail-closed)",
                     machine, barrier, i, surface, other
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -1038,6 +1103,7 @@ fn eval_enforcement(
                     "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
                     barrier, i, surface
                 ),
+                origin_extracted(entry),
                 record,
             ))
         }
@@ -1051,6 +1117,7 @@ fn eval_enforcement(
                 "barrier {} precondition {}: bundle surface {:?} malformed — missing :value (bundle shape)",
                 barrier, i, surface
             ),
+            origin_extracted(entry),
             record,
         )
     })?;
@@ -1065,6 +1132,7 @@ fn eval_enforcement(
                 "inv-11 (machine {}): barrier {} precondition {} — the gate ran but the declared propagation is not what enforces: declared {} != extracted {} (a print is not a gate)",
                 machine, barrier, i, short(declared), short(extracted_value)
             ),
+            origin_declared(declared),
             record,
         ))
     }
@@ -1086,11 +1154,11 @@ fn eval_verification(
     let field = p
         .get("field")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :verification missing :field", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :verification missing :field", barrier, i), origin_declared(p), record))?;
     let not = p
         .get("not")
         .and_then(|v| v.as_sym())
-        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :verification missing :not (the evidence state that must refuse)", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :verification missing :not (the evidence state that must refuse)", barrier, i), origin_declared(p), record))?;
     let not_state = EvidenceState::from_sym(not).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "schema",
@@ -1100,6 +1168,7 @@ fn eval_verification(
                 "barrier {} precondition {}: :not :{} is not one of the eight evidence states",
                 barrier, i, not.name
             ),
+            origin_declared(p),
             record,
         )
     })?;
@@ -1117,6 +1186,7 @@ fn eval_verification(
                 "{} (machine {}): barrier {} precondition {} — field {:?} does not resolve to a declared field",
                 inv, machine, barrier, i, field
             ),
+            origin_declared(p),
             record,
         )
     })?;
@@ -1130,6 +1200,7 @@ fn eval_verification(
                 "{} (machine {}): barrier {} precondition {} — field {:?} evidence is :{}, must not be :{} ({})",
                 inv, machine, barrier, i, field, evidence, not.name, why
             ),
+            origin_declared(spec),
             record,
         ));
     }
@@ -1146,6 +1217,7 @@ fn eval_verification(
                     "{} (machine {}): barrier {} precondition {} — field {:?} evidence is :unknown with no default-safety record; unknown evidence on a required field refuses (fail-closed)",
                     inv, machine, barrier, i, field
                 ),
+                origin_declared(spec),
                 record,
             ));
         }
@@ -1168,7 +1240,7 @@ fn eval_authorization(
         let field = p
             .get(refkey)
             .map(sym_name)
-            .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :{} must be a field reference keyword (inv-10)", barrier, i, refkey), record))?;
+            .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :{} must be a field reference keyword (inv-10)", barrier, i, refkey), origin_declared(p), record))?;
         let spec = field_spec(declaration, &field).ok_or_else(|| {
             refuse(
                 machine_sym.clone(),
@@ -1179,6 +1251,7 @@ fn eval_authorization(
                     "inv-10 (machine {}): barrier {} precondition {} — :{} {:?} does not resolve to a declared field",
                     machine, barrier, i, refkey, field
                 ),
+                origin_declared(p),
                 record,
             )
         })?;
@@ -1193,6 +1266,7 @@ fn eval_authorization(
                     "inv-10 (machine {}): barrier {} precondition {} — :{} evidence is :unknown with no default-safety record (fail-closed)",
                     machine, barrier, i, refkey
                 ),
+                origin_declared(spec),
                 record,
             ));
         }
@@ -1208,13 +1282,14 @@ fn eval_authorization(
                         "inv-10 (machine {}): barrier {} precondition {} — :{} field carries no identifier value",
                         machine, barrier, i, refkey
                     ),
+                    origin_declared(spec),
                     record,
                 ))
             }
         };
-        let identifier = match value {
-            Value::Str(s) => !s.is_empty(),
-            Value::Keyword(_) | Value::Symbol(_) => true,
+        let identifier = match &value.kind {
+            ValueKind::Str(s) => !s.is_empty(),
+            ValueKind::Keyword(_) | ValueKind::Symbol(_) => true,
             _ => false,
         };
         if !identifier {
@@ -1227,6 +1302,7 @@ fn eval_authorization(
                     "inv-10 (machine {}): barrier {} precondition {} — :{} must be a non-empty identifier, got {} (authorization is an identifier, never a checked flag)",
                     machine, barrier, i, refkey, short(value)
                 ),
+                origin_declared(value),
                 record,
             ));
         }
@@ -1250,7 +1326,7 @@ fn eval_presence(
     let field = p
         .get("field")
         .map(sym_name)
-        .ok_or_else(|| refuse(machine.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :presence missing :field", barrier, i), record))?;
+        .ok_or_else(|| refuse(machine.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :presence missing :field", barrier, i), origin_declared(p), record))?;
     let spec = field_spec(declaration, &field).ok_or_else(|| {
         refuse(machine.clone(),
             "schema",
@@ -1260,6 +1336,7 @@ fn eval_presence(
                 "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
                 barrier, i, field
             ),
+            origin_declared(p),
             record,
         )
     })?;
@@ -1272,6 +1349,7 @@ fn eval_presence(
                 "barrier {} precondition {}: field {:?} evidence is :unknown with no default-safety record (fail-closed)",
                 barrier, i, field
             ),
+            origin_declared(spec),
             record,
         ));
     }
@@ -1279,6 +1357,7 @@ fn eval_presence(
         return Ok(());
     }
     // inv-8: the slot must be open — the attempt id must be new.
+    let extracted_v = bundle.get("extracted").unwrap_or(bundle);
     let registry = bundle
         .get("extracted")
         .and_then(|e| lookup(e, "record-registry"))
@@ -1292,6 +1371,7 @@ fn eval_presence(
                     "inv-8 (machine M-record): barrier {} precondition {} — record registry absent from bundle; cannot confirm the attempt slot is open (fail-closed)",
                     barrier, i
                 ),
+                origin_extracted(extracted_v),
                 record,
             )
         })?;
@@ -1307,6 +1387,7 @@ fn eval_presence(
                     "inv-8 (machine M-record): barrier {} precondition {} — record registry evidence is :{} (fail-closed)",
                     barrier, i, other
                 ),
+                origin_extracted(registry),
                 record,
             ))
         }
@@ -1319,6 +1400,7 @@ fn eval_presence(
                     "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
                     barrier, i, "record-registry"
                 ),
+                origin_extracted(registry),
                 record,
             ))
         }
@@ -1336,10 +1418,13 @@ fn eval_presence(
                     "inv-8 (machine M-record): barrier {} precondition {} — :field {:?} has no attempt id",
                     barrier, i, field
                 ),
+                origin_declared(spec),
                 record,
             )
         })?;
-    let items = collection_items(registry.get("value").unwrap_or(&Value::Nil))
+    let nil = Value::Nil();
+    let registry_value = registry.get("value").unwrap_or(&nil);
+    let items = collection_items(registry_value)
         .ok_or_else(|| {
             refuse(
                 machine.clone(),
@@ -1348,8 +1433,9 @@ fn eval_presence(
                 EvidenceState::Unknown,
                 format!(
                     "inv-8 (machine M-record): barrier {} precondition {} — record registry is not a collection ({})",
-                    barrier, i, short(registry.get("value").unwrap_or(&Value::Nil))
+                    barrier, i, short(registry_value)
                 ),
+                origin_extracted(registry),
                 record,
             )
         })?;
@@ -1363,6 +1449,7 @@ fn eval_presence(
                 "inv-8 (machine M-record): barrier {} precondition {} — attempt id {} is already recorded: one record per ATTEMPT (inv-8)",
                 barrier, i, short(value)
             ),
+            origin_extracted(registry),
             record,
         ));
     }
@@ -1375,6 +1462,22 @@ fn eval_presence(
 /// generalized to arbitrary key values, not just unnamespaced keywords).
 fn lookup<'a>(v: &'a Value, name: &str) -> Option<&'a Value> {
     v.as_map()?.iter().find(|(k, _)| sym_name(k) == name).map(|(_, v)| v)
+}
+
+/// The declared side's origin: which input the value came from plus its
+/// reader span (None for fixture-built declarations).
+fn origin_declared(v: &Value) -> Option<Origin> {
+    origin(Input::Declaration, v)
+}
+
+/// The extracted side's origin — used when the offending value lives in
+/// the bundle (see the origin rule in the module doc).
+fn origin_extracted(v: &Value) -> Option<Origin> {
+    origin(Input::Extraction, v)
+}
+
+fn origin(input: Input, v: &Value) -> Option<Origin> {
+    v.span.map(|span| Origin { input, span })
 }
 
 /// Resolve a field name against a declaration: the full `:fields` map entry
@@ -1390,24 +1493,24 @@ fn resolve_declared<'a>(declaration: &'a Value, field: &str) -> Option<&'a Value
 
 /// Collection items for set-relation checks (C3): vectors and sets.
 fn collection_items(v: &Value) -> Option<Vec<&Value>> {
-    match v {
-        Value::Vector(items) => Some(items.iter().collect()),
-        Value::Set(items) => Some(items.iter().collect()),
+    match &v.kind {
+        ValueKind::Vector(items) => Some(items.iter().collect()),
+        ValueKind::Set(items) => Some(items.iter().collect()),
         _ => None,
     }
 }
 
 /// Reference-name rendering: the Sym's name, namespace-blind.
 fn sym_name(v: &Value) -> String {
-    v.as_sym().map(|s| s.name.clone()).unwrap_or_else(|| format!("{:?}", v))
+    v.as_sym().map(|s| s.name.clone()).unwrap_or_else(|| format!("{:?}", v.kind))
 }
 
 /// inv-5 for str/digest-valued comparisons, inv-6 for collection-valued
 /// (Set/Vector, and Map — a config-digests map vs the installed set is
 /// declaration==extraction coverage, P2/E1) — see module doc.
 fn invariant(declared: &Value) -> &'static str {
-    match declared {
-        Value::Set(_) | Value::Vector(_) | Value::Map(_) => "inv-6",
+    match &declared.kind {
+        ValueKind::Set(_) | ValueKind::Vector(_) | ValueKind::Map(_) => "inv-6",
         _ => "inv-5",
     }
 }
@@ -1416,17 +1519,17 @@ fn invariant(declared: &Value) -> &'static str {
 /// (mirrors schema.rs's private renderer; kept local so the refusal text
 /// contract of this module stays self-contained).
 fn short(v: &Value) -> String {
-    match v {
-        Value::Str(s) => format!("string {:?}", s),
-        Value::Keyword(s) | Value::Symbol(s) => format!("sym {:?}", s.name),
-        Value::Bool(b) => format!("bool {:?}", b),
-        Value::Int(i) => format!("int {:?}", i),
-        Value::FloatBits(_) => "float".into(),
-        Value::Map(_) => "map".into(),
-        Value::Set(s) => format!("set of {}", s.len()),
-        Value::Vector(v) => format!("vector of {}", v.len()),
-        Value::Nil => "nil".into(),
-        Value::Tagged { .. } => "tagged".into(),
+    match &v.kind {
+        ValueKind::Str(s) => format!("string {:?}", s),
+        ValueKind::Keyword(s) | ValueKind::Symbol(s) => format!("sym {:?}", s.name),
+        ValueKind::Bool(b) => format!("bool {:?}", b),
+        ValueKind::Int(i) => format!("int {:?}", i),
+        ValueKind::FloatBits(_) => "float".into(),
+        ValueKind::Map(_) => "map".into(),
+        ValueKind::Set(s) => format!("set of {}", s.len()),
+        ValueKind::Vector(v) => format!("vector of {}", v.len()),
+        ValueKind::Nil => "nil".into(),
+        ValueKind::Tagged { .. } => "tagged".into(),
     }
 }
 
@@ -1437,6 +1540,7 @@ fn refuse(
     predicate_class: PredicateClass,
     evidence_state: EvidenceState,
     detail: String,
+    origin: Option<Origin>,
     record: &Value,
 ) -> Box<RefusalVerdict> {
     Box::new(RefusalVerdict {
@@ -1445,11 +1549,12 @@ fn refuse(
         predicate_class,
         evidence_state,
         detail,
+        origin,
         record_event: record.clone(),
     })
 }
 
 /// Refusal with no machine (declaration-shape problems at this layer).
-fn refuse_none(predicate_class: PredicateClass, detail: &str, record: &Value) -> Box<RefusalVerdict> {
-    refuse(None, "schema", predicate_class, EvidenceState::Unknown, detail.to_string(), record)
+fn refuse_none(predicate_class: PredicateClass, detail: &str, origin: Option<Origin>, record: &Value) -> Box<RefusalVerdict> {
+    refuse(None, "schema", predicate_class, EvidenceState::Unknown, detail.to_string(), origin, record)
 }

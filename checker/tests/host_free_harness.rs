@@ -24,7 +24,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -104,6 +104,9 @@ impl Harness {
     /// stdout verdict EDN carrying first-unmet-machine, invariant id,
     /// predicate class, evidence state, record event; stderr exactly one
     /// line naming machine + invariant + what-was-compared; host untouched.
+    // Test helper: every argument is a distinct assertion input; a params
+    // struct would obscure the per-invariant call sites.
+    #[allow(clippy::too_many_arguments)]
     fn refuse(
         &self,
         args: &[&str],

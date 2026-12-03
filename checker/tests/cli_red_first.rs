@@ -112,6 +112,71 @@ fn refuse_exits_1_with_verdict_and_one_stderr_line() {
     );
     assert_eq!(stderr.lines().count(), 1, "exactly one stderr line: {stderr:?}");
     assert!(stderr.contains("M-gate"), "stderr names the machine: {stderr}");
+    // Reader span (CLI contract): the offending value is the declaration's
+    // lock-held precondition map — line 4 of the declaration file.
+    assert!(
+        stderr.trim_end().ends_with(&format!("{}:4", decl.to_str().unwrap())),
+        "stderr names the declaration file:line: {stderr:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A schema-violating precondition in a declaration FILE: stderr names the
+/// machine, the invariant, what was compared, and the declaration file:line
+/// (reader span of the offending precondition).
+#[test]
+fn schema_refusal_names_declaration_file_line() {
+    let dir = tmpdir("schema-origin");
+    let table = write(&dir, "table.edn", TABLE);
+    // Line 4 holds the precondition whose :machine is not in the table.
+    let decl = write(&dir, "decl.edn", "{:operation {:kind :deploy :risk-class :high}
+  :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+  :barriers {:flip {:kind :locked :preconditions [
+    {:machine :M-nowhere :state :green :predicate :non-empty-set :field :gate-set}]}}}");
+    let (code, stdout, stderr) = run(&["check", "--table", table.to_str().unwrap(), "--declaration", decl.to_str().unwrap()]);
+    assert_eq!(code, 1, "schema refusal exits 1 (stderr: {stderr:?})");
+    assert!(stdout.trim_end().starts_with("(refuse {"), "stdout: {stdout}");
+    assert_eq!(stderr.lines().count(), 1, "exactly one stderr line: {stderr:?}");
+    assert!(stderr.contains("M-nowhere"), "stderr names the machine: {stderr:?}");
+    assert!(stderr.contains("EDGE-001"), "stderr names the invariant: {stderr:?}");
+    assert!(
+        stderr.trim_end().ends_with(&format!("{}:4", decl.to_str().unwrap())),
+        "stderr names the offending declaration file:line: {stderr:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// An inv-6 comparison refusal on parsed inputs: stderr carries the
+/// DECLARED side's file:line (the declared value the world must match).
+#[test]
+fn inv6_refusal_names_declared_side_file_line() {
+    let dir = tmpdir("inv6-origin");
+    let table = write(&dir, "table.edn", TABLE);
+    // Line 2 holds the declared value the comparison is anchored on.
+    let decl = write(&dir, "decl.edn", "{:operation {:kind :deploy :risk-class :high}
+  :fields {:config {:epistemic-class :declarable :evidence-state :declared :value #{:a :b :c}}}
+  :barriers {:flip {:kind :locked :preconditions [
+    {:machine :M-config :state :matched :predicate :consistency :declared :config :extracted :config}]}}}");
+    let bundle = write(&dir, "bundle.edn", "{:extracted {:config {:evidence-state :known :value #{:a :b} :source \"probe\" :observed-at \"2026-12-03T11:00:00Z\"}}
+  :machines {:M-config {:state :matched :evidence-state :known :source \"probe\" :observed-at \"2026-12-03T11:00:00Z\"}}
+  :reference-time \"2026-12-03T12:00:00Z\"}");
+    let (code, stdout, stderr) = run(&[
+        "check",
+        "--table", table.to_str().unwrap(),
+        "--declaration", decl.to_str().unwrap(),
+        "--extraction", bundle.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "inv-6 refusal exits 1 (stderr: {stderr:?})");
+    assert!(
+        stdout.trim_end().starts_with("(refuse {:first-unmet-machine :M-config"),
+        "stdout carries the refuse verdict: {stdout}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "exactly one stderr line: {stderr:?}");
+    assert!(stderr.contains("inv-6"), "stderr names the invariant: {stderr:?}");
+    assert!(
+        stderr.trim_end().ends_with(&format!("{}:2", decl.to_str().unwrap())),
+        "stderr names the declared side's file:line: {stderr:?}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -126,19 +191,26 @@ fn parse_error_is_a_refusal_verdict_not_a_panic() {
     assert!(stdout.trim_end().starts_with("(refuse {"), "stdout: {stdout}");
     assert_eq!(stderr.lines().count(), 1, "one stderr line: {stderr:?}");
     assert!(stderr.contains("read refused at"), "stderr carries the reader span: {stderr}");
+    assert!(stderr.contains("decl.edn"), "stderr names the file that failed to read: {stderr}");
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn absent_extraction_bundle_refuses_fail_closed() {
     // No --extraction: every extracted surface is unknown — default-safety
-    // refusal (exit 1, a verdict), never a crash.
+    // refusal (exit 1, a verdict), never a crash. The synthetic bundle has
+    // no file, so stderr must NOT grow a bogus file:line origin.
     let dir = tmpdir("nobundle");
     let table = write(&dir, "table.edn", TABLE);
     let decl = write(&dir, "decl.edn", DECL_REFUSE);
-    let (code, stdout, _stderr) = run(&["check", "--table", table.to_str().unwrap(), "--declaration", decl.to_str().unwrap()]);
+    let (code, stdout, stderr) = run(&["check", "--table", table.to_str().unwrap(), "--declaration", decl.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert!(stdout.trim_end().starts_with("(refuse {"), "stdout: {stdout}");
+    assert_eq!(stderr.lines().count(), 1, "exactly one stderr line: {stderr:?}");
+    assert!(
+        !stderr.contains(&decl.to_str().unwrap().to_string()),
+        "no file:line suffix when the offending side has no file: {stderr:?}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

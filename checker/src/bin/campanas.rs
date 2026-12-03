@@ -11,7 +11,11 @@
 //! - stdout: the verdict as EDN data, exactly the §Core verdict shapes.
 //! - stderr: one human-readable line naming machine, invariant, and what
 //!   was compared (plus the reader's line:column for read refusals);
-//!   nothing on proceed.
+//!   nothing on proceed. On refusal the line carries the reader origin as
+//!   `<file>:<line>` — the binary owns the filenames (the reader sees text
+//!   only): it maps each verdict origin's Input to the path it opened.
+//!   Origins with no file (fixture-built values, the synthetic bundle when
+//!   `--extraction` is absent) degrade gracefully: no suffix, no bogus span.
 //! - `--table` defaults to the canonical artifact `checker/table.edn`.
 //!   An absent `--extraction` means every extracted surface is unknown,
 //!   which refuses via default-safety (fail-closed, not a crash).
@@ -20,12 +24,53 @@
 //!   anti-pattern in the plumbing and is itself an inv-11 finding at
 //!   adoption.
 
-use campanas_checker::read::read;
-use campanas_checker::schema::{validate_declaration, validate_table};
-use campanas_checker::verdict::{read_refusal, schema_refusal, Verdict};
 use campanas_checker::compare::evaluate;
+use campanas_checker::read::{read, ReadError};
+use campanas_checker::schema::{validate_declaration, validate_table};
+use campanas_checker::value::Span;
+use campanas_checker::verdict::{read_refusal, schema_refusal, Input, Origin, Verdict};
 
 const USAGE: &str = "usage: campanas check [--table <path>] --declaration <path> [--extraction <path>]";
+
+/// The three input paths the CLI opened — the filename half of every
+/// `<file>:<line>` origin on stderr.
+struct Paths {
+    table: String,
+    declaration: String,
+    extraction: Option<String>,
+}
+
+impl Paths {
+    fn file(&self, input: Input) -> Option<&str> {
+        match input {
+            Input::Table => Some(&self.table),
+            Input::Declaration => Some(&self.declaration),
+            Input::Extraction => self.extraction.as_deref(),
+        }
+    }
+
+    /// The stderr origin suffix: ` <file>:<line>` for origins the CLI can
+    /// name; empty when the offending value carries no span (fixture-built)
+    /// or came from an input with no file (the absent-bundle default).
+    fn suffix(&self, origin: Option<Origin>) -> String {
+        let Some(o) = origin else { return String::new() };
+        let Some(f) = self.file(o.input) else { return String::new() };
+        let line = o.span.line.to_string();
+        format!(" {}:{}", f, line)
+    }
+}
+
+/// A read refusal's origin: the input being read plus the reader's own
+/// error position.
+fn read_origin(input: Input, e: &ReadError) -> Option<Origin> {
+    Some(Origin { input, span: Span { line: e.line, column: e.column } })
+}
+
+/// A schema refusal's origin: the input being validated plus the offending
+/// value's reader span (None for fixture-built values).
+fn schema_origin(input: Input, origin: Option<Span>) -> Option<Origin> {
+    origin.map(|span| Origin { input, span })
+}
 
 fn main() {
     std::process::exit(run());
@@ -74,29 +119,30 @@ fn run() -> i32 {
         };
         Ok((table_text, decl_text, bundle_text))
     });
+    let paths = Paths { table: table_path, declaration: declaration_path, extraction: extraction_path };
 
     // From here on everything is a verdict: refuse (exit 1), never a panic.
     let table_value = match read(&table_text) {
         Ok(v) => v,
-        Err(e) => return emit_refuse(&read_refusal(e.to_string())),
+        Err(e) => return emit_refuse(&read_refusal(e.to_string(), read_origin(Input::Table, &e)), &paths),
     };
     let table = match validate_table(&table_value) {
         Ok(t) => t,
-        Err(r) => return emit_refuse(&schema_refusal(r.detail, r.predicate)),
+        Err(r) => return emit_refuse(&schema_refusal(r.detail, r.predicate, schema_origin(Input::Table, r.origin)), &paths),
     };
     let declaration = match read(&decl_text) {
         Ok(v) => v,
-        Err(e) => return emit_refuse(&read_refusal(e.to_string())),
+        Err(e) => return emit_refuse(&read_refusal(e.to_string(), read_origin(Input::Declaration, &e)), &paths),
     };
     if let Err(r) = validate_declaration(&declaration, &table) {
-        return emit_refuse(&schema_refusal(r.detail, r.predicate));
+        return emit_refuse(&schema_refusal(r.detail, r.predicate, schema_origin(Input::Declaration, r.origin)), &paths);
     }
     let bundle = match read(&bundle_text) {
         Ok(v) => v,
-        Err(e) => return emit_refuse(&read_refusal(e.to_string())),
+        Err(e) => return emit_refuse(&read_refusal(e.to_string(), read_origin(Input::Extraction, &e)), &paths),
     };
 
-    emit(&evaluate(&declaration, &table, &bundle))
+    emit(&evaluate(&declaration, &table, &bundle), &paths)
 }
 
 fn or_usage<T>(f: impl FnOnce() -> Result<T, String>) -> T {
@@ -118,16 +164,16 @@ fn usage(reason: Option<String>) -> i32 {
     2
 }
 
-fn emit_refuse(v: &campanas_checker::verdict::RefusalVerdict) -> i32 {
-    emit(&Verdict::Refuse(v.clone()))
+fn emit_refuse(v: &campanas_checker::verdict::RefusalVerdict, paths: &Paths) -> i32 {
+    emit(&Verdict::Refuse(v.clone()), paths)
 }
 
-fn emit(v: &Verdict) -> i32 {
+fn emit(v: &Verdict, paths: &Paths) -> i32 {
     println!("{}", v.to_edn());
     match v {
         Verdict::Proceed { .. } => 0,
         Verdict::Refuse(r) => {
-            eprintln!("{}", r.detail);
+            eprintln!("{}{}", r.detail, paths.suffix(r.origin));
             1
         }
     }

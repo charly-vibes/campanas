@@ -8,7 +8,7 @@
 //! docs/design/machine-table-barrier-dsl.md (§Normative data shape).
 
 use campanas_checker::schema::{validate_declaration, validate_table, PredicateClass};
-use campanas_checker::value::{k, map, set, vec, Value};
+use campanas_checker::value::{k, map, set, vec, Value, ValueKind};
 
 /// Minimal machine table: the FLIP participants from design v0.1.
 fn base_table() -> Value {
@@ -121,15 +121,15 @@ fn machine_outcome_non_symbol_refused() {
         ),
     ]);
     // rewrite M-gate *inside* :machines, not at the top level
-    table = match table {
-        Value::Map(mut m) => {
+    table = match table.kind {
+        ValueKind::Map(mut m) => {
             let machines = m.get_mut(&k("machines")).expect("machines key");
-            if let Value::Map(mm) = machines {
+            if let ValueKind::Map(mm) = &mut machines.kind {
                 mm.insert(k("M-gate"), gate_def);
             }
-            Value::Map(m)
+            Value::bare(ValueKind::Map(m))
         }
-        other => other,
+        other => Value::bare(other),
     };
     let err = validate_table(&table).expect_err("non-symbol outcome must refuse");
     assert!(err.detail.contains("bogus"), "refusal names the entry: {}", err.detail);
@@ -189,6 +189,10 @@ fn unknown_machine_reference_refused() {
     let refusal = validate_declaration(&d, &table).expect_err("unknown machine must refuse");
     assert_eq!(refusal.predicate, PredicateClass::Presence);
     assert!(refusal.detail.contains("M-nonexistent"), "refusal names the machine: {}", refusal.detail);
+    // Fixture-built values carry no reader span: the origin degrades to
+    // None and the CLI prints no file:line (graceful degradation, no bogus
+    // spans).
+    assert!(refusal.origin.is_none(), "fixture refusal has no origin: {:?}", refusal.origin);
 }
 
 /// Fail-closed barriers: an empty precondition list is a malformed barrier,
@@ -839,68 +843,68 @@ fn misplaced_principal_on_non_authorization_refused() {
 // ---- v0.2 helpers ----
 
 fn rewrite_operation(d: Value, key: Value, new: Value) -> Value {
-    match d {
-        Value::Map(mut m) => {
+    match d.kind {
+        ValueKind::Map(mut m) => {
             let op = m.get_mut(&k("operation")).expect("operation key");
-            if let Value::Map(om) = op {
+            if let ValueKind::Map(om) = &mut op.kind {
                 om.insert(key, new);
             }
-            Value::Map(m)
+            Value::bare(ValueKind::Map(m))
         }
-        other => other,
+        other => Value::bare(other),
     }
 }
 
 fn rewrite_machine(t: Value, name: &str, def: Value) -> Value {
-    match t {
-        Value::Map(mut m) => {
+    match t.kind {
+        ValueKind::Map(mut m) => {
             let machines = m.get_mut(&k("machines")).expect("machines key");
-            if let Value::Map(mm) = machines {
+            if let ValueKind::Map(mm) = &mut machines.kind {
                 mm.insert(k(name), def);
             }
-            Value::Map(m)
+            Value::bare(ValueKind::Map(m))
         }
-        other => other,
+        other => Value::bare(other),
     }
 }
 
 // ---- helpers: immutable-ish rewriting of nested Values ----
 
 fn replace_in_map(v: Value, key: Value, new: Value) -> Value {
-    match v {
-        Value::Map(mut m) => {
+    match v.kind {
+        ValueKind::Map(mut m) => {
             m.insert(key, new);
-            Value::Map(m)
+            Value::bare(ValueKind::Map(m))
         }
-        other => other,
+        other => Value::bare(other),
     }
 }
 
 fn rewrite_preconditions(d: Value, pre: Vec<Value>) -> Value {
-    match d {
-        Value::Map(mut m) => {
+    match d.kind {
+        ValueKind::Map(mut m) => {
             let barriers = m.get_mut(&k("barriers")).expect("barriers key");
-            if let Value::Map(bm) = barriers {
+            if let ValueKind::Map(bm) = &mut barriers.kind {
                 let flip = bm.get_mut(&k("flip")).expect("flip barrier");
-                if let Value::Map(fm) = flip {
+                if let ValueKind::Map(fm) = &mut flip.kind {
                     fm.insert(k("preconditions"), Value::Vector(pre));
                 }
             }
-            Value::Map(m)
+            Value::bare(ValueKind::Map(m))
         }
-        other => other,
+        other => Value::bare(other),
     }
 }
 
 fn rewrite_field(d: Value, name: &str, new: Value) -> Value {
-    match d {
-        Value::Map(mut m) => {
+    match d.kind {
+        ValueKind::Map(mut m) => {
             let fields = m.get_mut(&k("fields")).expect("fields key");
-            if let Value::Map(fm) = fields {
+            if let ValueKind::Map(fm) = &mut fields.kind {
                 fm.insert(k(name), new);
             }
-            Value::Map(m)
+            Value::bare(ValueKind::Map(m))
         }
-        other => other,
+        other => Value::bare(other),
     }
 }
