@@ -1,0 +1,134 @@
+//! `campanas check [--table <path>] --declaration <path> [--extraction <path>]`
+//!
+//! The one binary call (design §CLI contract). Inputs are EDN files; the
+//! checker reads nothing else — purity by construction (no env, no clock,
+//! no host access). The lib is pure; this binary is the only place files
+//! are opened.
+//!
+//! - Exit 0 = proceed; 1 = refuse (parse errors included — a parse error
+//!   yields a refusal verdict, not a panic); 2 = usage error (bad flags,
+//!   missing file — not a verdict).
+//! - stdout: the verdict as EDN data, exactly the §Core verdict shapes.
+//! - stderr: one human-readable line naming machine, invariant, and what
+//!   was compared (plus the reader's line:column for read refusals);
+//!   nothing on proceed.
+//! - `--table` defaults to the canonical artifact `checker/table.edn`.
+//!   An absent `--extraction` means every extracted surface is unknown,
+//!   which refuses via default-safety (fail-closed, not a crash).
+//! - Touchpoints (justfile, lefthook, hqy harness) must propagate the exit
+//!   code — an invocation that swallows a nonzero exit is the B6
+//!   anti-pattern in the plumbing and is itself an inv-11 finding at
+//!   adoption.
+
+use campanas_checker::read::read;
+use campanas_checker::schema::{validate_declaration, validate_table};
+use campanas_checker::verdict::{read_refusal, schema_refusal, Verdict};
+use campanas_checker::compare::evaluate;
+
+const USAGE: &str = "usage: campanas check [--table <path>] --declaration <path> [--extraction <path>]";
+
+fn main() {
+    std::process::exit(run());
+}
+
+fn run() -> i32 {
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.len() < 2 || argv[1] != "check" {
+        return usage(None);
+    }
+
+    let mut table_path: Option<String> = None;
+    let mut declaration_path: Option<String> = None;
+    let mut extraction_path: Option<String> = None;
+    let mut i = 2;
+    while i < argv.len() {
+        let flag = argv[i].as_str();
+        let Some(value) = argv.get(i + 1) else {
+            return usage(Some(format!("flag {} requires a value", flag)));
+        };
+        match flag {
+            "--table" => table_path = Some(value.clone()),
+            "--declaration" => declaration_path = Some(value.clone()),
+            "--extraction" => extraction_path = Some(value.clone()),
+            other => return usage(Some(format!("unknown flag {}", other))),
+        }
+        i += 2;
+    }
+    let Some(declaration_path) = declaration_path else {
+        return usage(Some("--declaration is required".into()));
+    };
+
+    // File reads are the boundary. A missing file is a usage error (exit 2,
+    // not a verdict); malformed content is a refusal verdict (exit 1).
+    let table_path = table_path.unwrap_or_else(|| "checker/table.edn".into());
+    let (table_text, decl_text, bundle_text) = or_usage(|| -> Result<_, String> {
+        let table_text = std::fs::read_to_string(&table_path)
+            .map_err(|e| format!("cannot read --table {}: {}", table_path, e))?;
+        let decl_text = std::fs::read_to_string(&declaration_path)
+            .map_err(|e| format!("cannot read --declaration {}: {}", declaration_path, e))?;
+        let bundle_text = match &extraction_path {
+            Some(p) => std::fs::read_to_string(p).map_err(|e| format!("cannot read --extraction {}: {}", p, e))?,
+            // Absent bundle: every extracted surface is unknown — the
+            // fail-closed default, not a crash.
+            None => "{:extracted {}}".to_string(),
+        };
+        Ok((table_text, decl_text, bundle_text))
+    });
+
+    // From here on everything is a verdict: refuse (exit 1), never a panic.
+    let table_value = match read(&table_text) {
+        Ok(v) => v,
+        Err(e) => return emit_refuse(&read_refusal(e.to_string())),
+    };
+    let table = match validate_table(&table_value) {
+        Ok(t) => t,
+        Err(r) => return emit_refuse(&schema_refusal(r.detail, r.predicate)),
+    };
+    let declaration = match read(&decl_text) {
+        Ok(v) => v,
+        Err(e) => return emit_refuse(&read_refusal(e.to_string())),
+    };
+    if let Err(r) = validate_declaration(&declaration, &table) {
+        return emit_refuse(&schema_refusal(r.detail, r.predicate));
+    }
+    let bundle = match read(&bundle_text) {
+        Ok(v) => v,
+        Err(e) => return emit_refuse(&read_refusal(e.to_string())),
+    };
+
+    emit(&evaluate(&declaration, &table, &bundle))
+}
+
+fn or_usage<T>(f: impl FnOnce() -> Result<T, String>) -> T {
+    match f() {
+        Ok(v) => v,
+        Err(reason) => {
+            eprintln!("{}", reason);
+            eprintln!("{}", USAGE);
+            std::process::exit(2);
+        }
+    }
+}
+
+fn usage(reason: Option<String>) -> i32 {
+    if let Some(reason) = reason {
+        eprintln!("{}", reason);
+    }
+    eprintln!("{}", USAGE);
+    2
+}
+
+fn emit_refuse(v: &campanas_checker::verdict::RefusalVerdict) -> i32 {
+    emit(&Verdict::Refuse(v.clone()))
+}
+
+fn emit(v: &Verdict) -> i32 {
+    println!("{}", v.to_edn());
+    match v {
+        Verdict::Proceed { .. } => 0,
+        Verdict::Refuse(r) => {
+            eprintln!("{}", r.detail);
+            1
+        }
+    }
+}

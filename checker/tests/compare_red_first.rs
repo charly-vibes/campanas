@@ -62,7 +62,10 @@ fn bundle_text(cfg_state: &str, cfg_value: Option<&str>, gate_state: &str, gate_
         )
     };
     format!(
-        "{{:extracted {{{} {}}}}}",
+        "{{:extracted {{{} {}}}
+          :machines {{:M-gate {{:state :green :evidence-state :known
+                                :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :reference-time \"2026-12-03T12:00:00Z\"}}",
         surface("install-table", cfg_state, cfg_value),
         surface("gate-table", gate_state, gate_value)
     )
@@ -156,9 +159,10 @@ fn inv13_passes_non_empty_gate_set() {
 // --- false-refusal witnesses (B6 symmetry) -------------------------------------
 
 #[test]
-fn no_bundle_needed_when_only_non_empty_set() {
-    // A declaration whose only P1-evaluated precondition is :non-empty-set
-    // needs no extraction at all — an empty bundle is fine.
+fn non_empty_set_ignores_extracted_surfaces() {
+    // P2: the barrier's state precondition consults :machines, but the
+    // :non-empty-set check itself resolves the DECLARED field — a bundle
+    // with no :extracted surfaces at all is still fine for this barrier.
     let t = validate_table(&read(&table_text()).unwrap()).unwrap();
     let d = read(
         "{:operation {:kind :deploy :risk-class :high}
@@ -170,35 +174,54 @@ fn no_bundle_needed_when_only_non_empty_set() {
     )
     .unwrap();
     validate_declaration(&d, &t).unwrap();
-    check_comparisons(&d, &t, &read("{:extracted {}}").unwrap()).expect("empty bundle is fine");
+    let b = read(
+        "{:machines {:M-gate {:state :green :evidence-state :known
+                              :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}
+          :reference-time \"2026-12-03T12:00:00Z\"}",
+    )
+    .unwrap();
+    check_comparisons(&d, &t, &b).expect("no :extracted surfaces needed");
 }
 
 #[test]
-fn other_predicate_classes_skip_in_p1() {
-    // Feasibility (and every non-P1 class) is the P2 seam: a declaration
-    // carrying only it must proceed in P1, never false-refuse.
+fn feasibility_missing_surface_refuses_in_p2() {
+    // Was the P1 skip seam; P2 evaluates feasibility: a bounded wait whose
+    // named surface carries no evidence refuses (fail-closed).
     let t = validate_table(&read(&table_text()).unwrap()).unwrap();
     let d = read(
         "{:operation {:kind :deploy :risk-class :high}
           :fields {:pinned {:epistemic-class :observable :evidence-state :observed
                             :value \"pt2m\"}}
           :barriers {:flip {:kind :locked
-            :preconditions [{:machine :M-gate :predicate :feasibility
+            :preconditions [{:machine :M-gate :state :green :predicate :feasibility
                              :wait :pinned-healthz-read
                              :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}]}}}",
     )
     .unwrap();
     validate_declaration(&d, &t).unwrap();
-    check_comparisons(&d, &t, &read("{:extracted {}}").unwrap()).expect("P1 must skip feasibility");
+    let b = read(
+        "{:machines {:M-gate {:state :green :evidence-state :known
+                              :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}
+          :reference-time \"2026-12-03T12:00:00Z\"}",
+    )
+    .unwrap();
+    let r = check_comparisons(&d, &t, &b)
+        .expect_err("a bounded read with no evidence behind it must refuse");
+    assert_eq!(r.predicate, PredicateClass::Feasibility, "{}", r.detail);
 }
 
 // --- default-safety --------------------------------------------------------------
 
 #[test]
 fn missing_bundle_surface_refuses_as_unknown() {
+    // P2: the bundle carries the machine observation (the barrier's
+    // lock-held :state clause), but no :extracted surfaces — the missing
+    // consistency surface refuses as unknown evidence.
     let r = checked(
         &declaration_text("sha256:aaa", "#{:test-suite}"),
-        "{:extracted {}}",
+        "{:extracted {}
+          :machines {:M-gate {:state :green :evidence-state :known :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}
+          :reference-time \"2026-12-03T12:00:00Z\"}",
     )
     .expect_err("missing surface must refuse");
     assert_eq!(r.predicate, PredicateClass::Consistency);

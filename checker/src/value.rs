@@ -100,6 +100,47 @@ impl Value {
         self.as_map()?
             .get(&Value::Keyword(Sym::kw(key)))
     }
+
+    /// Render as EDN text (P2, campanas-51x): the CLI's stdout contract is
+    /// the verdict as EDN data, so the value model owns its serialization.
+    /// Deterministic: map/set entries iterate in Ord order (BTree). Strings
+    /// escape the two characters EDN requires escaped (`\` and `"`).
+    pub fn to_edn(&self) -> String {
+        match self {
+            Value::Nil => "nil".into(),
+            Value::Bool(b) => b.to_string(),
+            Value::Int(i) => i.to_string(),
+            Value::FloatBits(bits) => format!("{:?}", f64::from_bits(*bits)),
+            Value::Str(s) => {
+                let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{escaped}\"")
+            }
+            Value::Keyword(s) => format!(":{}", sym_to_edn(s)),
+            Value::Symbol(s) => sym_to_edn(s),
+            Value::Vector(v) => {
+                let items: Vec<String> = v.iter().map(|x| x.to_edn()).collect();
+                format!("[{}]", items.join(" "))
+            }
+            Value::Map(m) => {
+                let entries: Vec<String> =
+                    m.iter().map(|(k, v)| format!("{} {}", k.to_edn(), v.to_edn())).collect();
+                format!("{{{}}}", entries.join(" "))
+            }
+            Value::Set(s) => {
+                let items: Vec<String> = s.iter().map(|x| x.to_edn()).collect();
+                format!("#{{{}}}", items.join(" "))
+            }
+            Value::Tagged { tag, value } => format!("#{} {}", sym_to_edn(tag), value.to_edn()),
+        }
+    }
+}
+
+/// Sym rendering shared by keywords and symbols: `ns/name` or `name`.
+fn sym_to_edn(s: &Sym) -> String {
+    match &s.ns {
+        Some(ns) => format!("{}/{}", ns, s.name),
+        None => s.name.clone(),
+    }
 }
 
 /// Non-structural helpers used by tests to build EDN literals in Rust.

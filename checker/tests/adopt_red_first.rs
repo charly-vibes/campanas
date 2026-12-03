@@ -145,7 +145,7 @@ fn vandelay_table() -> Value {
         map(vec![
             (k("M-install"), admission(&["refused", "installed", "activated"])),
             (k("M-config"), admission(&["refused", "matched", "mismatched"])),
-            (k("M-flip"), admission(&["refused", "applied", "noop"])),
+            (k("M-flip"), admission(&["refused", "base-verified", "applied", "noop"])),
             (k("M-verify"), admission(&["refused", "passed", "failed"])),
             (k("M-record"), admission(&["refused", "appended"])),
             (k("M-docs"), declared_empty()),
@@ -201,6 +201,10 @@ fn vandelay_declaration() -> Value {
                         vec(vec![
                             map(vec![
                                 (k("machine"), k("M-flip")),
+                                // P2 (inv-2): the flip is locked, so the barrier
+                                // asserts the lock-held state — release_flip.sh
+                                // gates the swap on --expected-base verification.
+                                (k("state"), k("base-verified")),
                                 (k("predicate"), k("consistency")),
                                 (k("declared"), k("expected-base")),
                                 (k("extracted"), k("live-symlink-target")),
@@ -256,25 +260,204 @@ fn vandelay_declaration_passes_schema() {
 }
 
 // ---------------------------------------------------------------------------
-// Deferred reds — the 53f seeded gaps. Each is semantic, not schema-shape:
-// the P0 checker cannot see them, and the owner phase flips each into a
-// refusal test. Recorded here so the reds are explicit, never silent.
+// P2 flips (campanas-51x) — the 53f deferred reds above are now refusal
+// tests. Each was semantic, not schema-shape: the P0 checker could not see
+// it, and the owner phase landed the machinery that does.
 //
-// - D1 (census D1 / vandelay EDGE-001): flip refuses on first deploy —
-//   "no live symlink"; no bootstrap path implemented. The declaration
-//   vocabulary now *expresses* the bootstrap path (:bootstrap kind, proven
-//   above), but nothing checks that the executor honors it. Refusal requires
-//   inv-11 enforcement extraction (declared vs actually-enforced).
-//   Owner: P2.
+// - D1 flipped (census D1 / vandelay EDGE-001): the executor's bootstrap
+//   path is enforcement-extracted — a :bootstrap declaration whose flip's
+//   enforcement chain shows no bootstrap mechanism refuses (inv-11) instead
+//   of passing. The declaration vocabulary proven above (:bootstrap kind)
+//   now has teeth: the executor must actually honor the path.
 //
-// - E1 (census E1 / vandelay CORR-001): the digest preflight requires files
-//   at a path the documented install flow never creates; the operative unit
-//   is never digest-checked. Consistency *evaluation* is P1 comparison
-//   semantics; path existence on the host is P2 extraction.
-//   Owner: P1 (+P2 extraction).
+// - E1 extraction half flipped (census E1 / vandelay CORR-001): a listed
+//   config absent from the host's installed set is a refusal, never a skip
+//   (inv-6 on partial coverage). Path existence on the host itself stays
+//   the extractor's duty (campanas-53f); the checker refuses partial
+//   coverage the moment the bundle shows it.
 //
-// - E3 (census E3 / vandelay DOC-001): runbook stale vs live box. M-docs is
-//   declared-empty in the table above — the missing doc-probe is visible as
-//   an empty machine, but deriving doc-state from a probe is P2 extraction.
-//   Owner: P2.
+// - E3 flipped (census E3 / vandelay DOC-001): with a real doc-probe in the
+//   table (M-docs no longer declared-empty), the stale runbook — declared
+//   digest ≠ probed docs — refuses (inv-5). Doc state is now derived from
+//   probe data, not declared.
 // ---------------------------------------------------------------------------
+
+use campanas_checker::compare::evaluate;
+use campanas_checker::read::read;
+use campanas_checker::verdict::Verdict;
+
+/// D1 table: M-flip with the C1 bootstrap vocabulary.
+fn d1_table_text() -> String {
+    "{:machines {
+        :M-flip   {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}}}"
+    .into()
+}
+
+/// D1 declaration: first deploy over the never-live path, whose flip's
+/// enforcement must actually be the declared bootstrap mechanism.
+fn d1_declaration_text() -> String {
+    "{:operation {:kind :bootstrap :risk-class :high}
+      :fields {
+        :bootstrap-mechanism {:epistemic-class :declarable :evidence-state :declared :value \"symlink-swap\"}}
+      :barriers {:flip {:kind :locked :preconditions [
+        {:machine :M-flip :state :never-live :predicate :enforcement
+         :propagation :bootstrap-mechanism :extracted :enforcement-chain}]}}}"
+    .into()
+}
+
+/// D1 bundle: what the executor's flip script actually enforces.
+fn d1_bundle(chain: &str) -> String {
+    format!(
+        "{{:extracted {{
+            :enforcement-chain {{:evidence-state :known :value \"{chain}\"
+                                 :source \"release_flip.sh\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :machines {{:M-flip {{:state :never-live :evidence-state :known
+                                :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :reference-time \"2026-12-03T12:00:00Z\"}}"
+    )
+}
+
+#[test]
+fn d1_first_deploy_without_bootstrap_path_refuses() {
+    let t = validate_table(&read(&d1_table_text()).expect("table parses")).expect("table validates");
+    let d = read(&d1_declaration_text()).expect("declaration parses");
+    validate_declaration(&d, &t).expect("declaration validates");
+    // EDGE-001: release_flip.sh has no bootstrap path — the declared
+    // symlink-swap mechanism is not what enforces the flip.
+    let b = read(&d1_bundle("none")).expect("bundle parses");
+    match evaluate(&d, &t, &b) {
+        Verdict::Refuse(r) => {
+            assert_eq!(r.invariant_id, "inv-11", "{}", r.detail);
+            assert_eq!(r.predicate_class, campanas_checker::schema::PredicateClass::Enforcement);
+            assert_eq!(
+                r.first_unmet_machine.as_ref().map(|s| s.name.as_str()),
+                Some("M-flip")
+            );
+        }
+        Verdict::Proceed { .. } => panic!("D1 must refuse: the executor cannot honor the bootstrap path"),
+    }
+}
+
+#[test]
+fn d1_bootstrap_path_declared_and_enforced_proceeds() {
+    let t = validate_table(&read(&d1_table_text()).expect("table parses")).expect("table validates");
+    let d = read(&d1_declaration_text()).expect("declaration parses");
+    let b = read(&d1_bundle("symlink-swap")).expect("bundle parses");
+    validate_declaration(&d, &t).expect("declaration validates");
+    assert!(
+        matches!(evaluate(&d, &t, &b), Verdict::Proceed { .. }),
+        "a bootstrap path the executor actually enforces proceeds"
+    );
+}
+
+/// E3 table variant: M-docs carries a real probe (no longer declared-empty).
+fn e3_table_text() -> String {
+    "{:machines {
+        :M-docs {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}"
+    .into()
+}
+
+fn e3_declaration_text() -> String {
+    "{:operation {:kind :deploy :risk-class :low}
+      :fields {
+        :runbook-digest {:epistemic-class :declarable :evidence-state :declared :value \"sha256:runbook-v2\"}}
+      :barriers {:flip {:kind :locked :preconditions [
+        {:machine :M-docs :state :generated-from-probe :predicate :consistency
+         :declared :runbook-digest :extracted :doc-probe}]}}}"
+    .into()
+}
+
+fn e3_bundle(probe: &str) -> String {
+    format!(
+        "{{:extracted {{
+            :doc-probe {{:evidence-state :known :value \"{probe}\"
+                         :source \"docs-probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :machines {{:M-docs {{:state :generated-from-probe :evidence-state :known
+                                :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :reference-time \"2026-12-03T12:00:00Z\"}}"
+    )
+}
+
+#[test]
+fn e3_stale_runbook_refuses_against_doc_probe() {
+    let t = validate_table(&read(&e3_table_text()).expect("table parses")).expect("table validates");
+    let d = read(&e3_declaration_text()).expect("declaration parses");
+    validate_declaration(&d, &t).expect("declaration validates");
+    // DOC-001: the runbook claims v2; the live box's docs probe says v3.
+    let b = read(&e3_bundle("sha256:probe-v3")).expect("bundle parses");
+    match evaluate(&d, &t, &b) {
+        Verdict::Refuse(r) => {
+            assert_eq!(r.invariant_id, "inv-5", "{}", r.detail);
+            assert_eq!(r.predicate_class, campanas_checker::schema::PredicateClass::Consistency);
+        }
+        Verdict::Proceed { .. } => panic!("E3 must refuse: the runbook is stale against the probe"),
+    }
+}
+
+#[test]
+fn e3_probed_runbook_agrees_proceeds() {
+    let t = validate_table(&read(&e3_table_text()).expect("table parses")).expect("table validates");
+    let d = read(&e3_declaration_text()).expect("declaration parses");
+    let b = read(&e3_bundle("sha256:runbook-v2")).expect("bundle parses");
+    validate_declaration(&d, &t).expect("declaration validates");
+    assert!(
+        matches!(evaluate(&d, &t, &b), Verdict::Proceed { .. }),
+        "runbook matching the doc probe proceeds"
+    );
+}
+
+/// E1 bundle: the live symlink agrees; installed configs parameterized.
+/// `configs` is the surface's plain `:value` map — the declared
+/// config-digests map must equal it exactly (P1 semantics).
+fn e1_bundle(configs: &str) -> String {
+    format!(
+        "{{:extracted {{
+            :live-symlink-target {{:evidence-state :known :value \"sha256:base\"
+                                   :source \"readlink\" :observed-at \"2026-12-03T00:00:00Z\"}}
+            :installed-configs {{:evidence-state :known :value {{{configs}}}
+                                 :source \"hash\" :observed-at \"2026-12-03T00:00:00Z\"}}
+            :pinned-read {{:evidence-state :known :value \"ok\"
+                           :source \"curl\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :machines {{:M-flip {{:state :base-verified :evidence-state :known
+                                :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :reference-time \"2026-12-03T12:00:00Z\"}}"
+    )
+}
+
+fn e1_full_configs() -> String {
+    ":app.conf \"sha256:cfg\" :vandelay.service \"sha256:unit\"".into()
+}
+
+#[test]
+fn e1_partial_installed_configs_refuse_never_skip() {
+    let t = validate_table(&vandelay_table()).expect("table validates");
+    let d = vandelay_declaration();
+    validate_declaration(&d, &t).expect("declaration validates");
+    // CORR-001: the operative unit (vandelay.service) is absent from the
+    // host's installed set — partial coverage is a refusal, never a skip.
+    let partial = ":app.conf \"sha256:cfg\"";
+    let b = read(&e1_bundle(partial)).expect("bundle parses");
+    match evaluate(&d, &t, &b) {
+        Verdict::Refuse(r) => {
+            assert_eq!(r.invariant_id, "inv-6", "{}", r.detail);
+            assert_eq!(r.predicate_class, campanas_checker::schema::PredicateClass::Consistency);
+            assert_eq!(
+                r.first_unmet_machine.as_ref().map(|s| s.name.as_str()),
+                Some("M-config")
+            );
+        }
+        Verdict::Proceed { .. } => panic!("E1 must refuse: the operative unit is never digest-checked"),
+    }
+}
+
+#[test]
+fn e1_full_installed_configs_proceed() {
+    let t = validate_table(&vandelay_table()).expect("table validates");
+    let d = vandelay_declaration();
+    validate_declaration(&d, &t).expect("declaration validates");
+    let b = read(&e1_bundle(&e1_full_configs())).expect("bundle parses");
+    assert!(
+        matches!(evaluate(&d, &t, &b), Verdict::Proceed { .. }),
+        "full config coverage with matching digests proceeds"
+    );
+}

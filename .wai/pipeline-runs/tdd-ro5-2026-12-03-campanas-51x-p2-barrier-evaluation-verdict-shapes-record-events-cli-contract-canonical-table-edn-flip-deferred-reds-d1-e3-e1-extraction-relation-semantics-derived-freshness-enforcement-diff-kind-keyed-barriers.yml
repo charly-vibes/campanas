@@ -1,0 +1,11 @@
+run_id: tdd-ro5-2026-12-03-campanas-51x-p2-barrier-evaluation-verdict-shapes-record-events-cli-contract-canonical-table-edn-flip-deferred-reds-d1-e3-e1-extraction-relation-semantics-derived-freshness-enforcement-diff-kind-keyed-barriers
+pipeline: tdd-ro5
+topic: 'campanas-51x P2: barrier evaluation, verdict shapes + record events, CLI contract, canonical table.edn; flip deferred reds D1/E3/E1-extraction; relation semantics, derived freshness, enforcement diff, kind-keyed barriers'
+created_at: '2026-12-03T19:44:20.127452252+00:00'
+current_step: 8
+approvals: {}
+epic: null
+child_issues: []
+child_runs: []
+handoff_artifact: null
+bypasses: []

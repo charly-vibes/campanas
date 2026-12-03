@@ -1,0 +1,5 @@
+---
+tags: [pipeline-run:tdd-ro5-2026-12-03-campanas-51x-p2-barrier-evaluation-verdict-shapes-record-events-cli-contract-canonical-table-edn-flip-deferred-reds-d1-e3-e1-extraction-relation-semantics-derived-freshness-enforcement-diff-kind-keyed-barriers, pipeline-step:refactor]
+---
+
+REFACTOR (campanas-51x P2): unified the CLI's duplicated verdict-emission paths (emit_refuse now delegates to a single emit(&Verdict) that owns the stdout-contract + stderr-line + exit-code mapping); RefusalVerdict boxed in compare.rs internal Results (result_large_err), machine attribution threaded through all handler refusals (first_unmet_machine names the precondition's machine everywhere, not just state misses). Deliberately NOT restructured: compare.rs stays one dispatch module (the P1/P2 seam pin names it as the landing point; splitting handlers into files would scatter the dispatch the module doc pins); ISO parsing stays a closed total subset in time.rs. Suite re-verified green after refactor (150 tests, clippy zero).

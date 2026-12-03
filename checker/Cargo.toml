@@ -8,6 +8,10 @@ license = "MIT"
 [lib]
 path = "src/lib.rs"
 
+[[bin]]
+name = "campanas"
+path = "src/bin/campanas.rs"
+
 [dependencies]
 # Reader subcrate (campanas-823; wrapper on clojure-reader 0.7.2).
 # Subcrate for now (operator call 2026-12-03), split to its own repo later —

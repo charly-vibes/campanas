@@ -381,7 +381,7 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
                 name, i, machine.name
             )))
         }
-        // v0.2 (C6): a declared-empty machine has no machinery behind it —
+        // v0.2 C6: a declared-empty machine has no machinery behind it —
         // referencing it refuses loudly and attributably instead of trapping
         // bootstrap (census qwen's empty-machine catch-22).
         Some(d) if d.declared_empty => {
@@ -390,7 +390,23 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
                 name, i, machine.name
             )))
         }
-        Some(_) => {}
+        Some(d) => {
+            // RO5U-002 closed at P2: the asserted state must be in the
+            // machine's own outcome vocabulary — a state the machine cannot
+            // hold is a precondition that can never be met. Compared by
+            // name, namespace-blind — exactly what compare.rs's evaluator
+            // compares (sym_name), so membership and evaluation cannot
+            // disagree.
+            if let Some(st) = p.get("state").and_then(|v| v.as_sym()) {
+                if !d.outcomes.iter().any(|o| o.name == st.name) {
+                    let vocab: Vec<String> = d.outcomes.iter().map(|o| format!(":{}", o.name)).collect();
+                    return Err(Refusal::presence(format!(
+                        "barrier {} precondition {}: :state :{} is not in {}'s outcome vocabulary ({}) — the precondition can never be met (inv-3)",
+                        name, i, st.name, machine.name, vocab.join(" ")
+                    )));
+                }
+            }
+        }
     }
     let pred = p
         .get("predicate")
