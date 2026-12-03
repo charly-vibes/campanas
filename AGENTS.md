@@ -125,7 +125,7 @@ bd prime                # Refresh Beads context
 - Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
 - Keep persistent project memory in Beads via `bd remember`; do not create ad hoc memory files.
 
-**Architecture in one line:** issues live in `.beads/issues.jsonl` (JSONL, committed to git — the source of truth); bd runs embedded with `no-db: true` — after any `bd` issue change: `bd export -o .beads/issues.jsonl && git add -f .beads/issues.jsonl`. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
+**Architecture in one line:** issues live in the live per-machine bd database; `.beads/issues.jsonl` (JSONL) is the committed export; bd runs embedded with `no-db: true` — after any `bd` issue change: `bd export -o .beads/issues.jsonl && git add -f .beads/issues.jsonl`. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
 <!-- END BEADS CODEX SETUP -->
 
 ## Project: campanas
