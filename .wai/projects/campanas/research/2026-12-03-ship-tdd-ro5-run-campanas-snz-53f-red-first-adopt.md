@@ -1,0 +1,1 @@
+SHIP: tdd-ro5 run campanas-snz-53f red-first adoption fixtures approved+closed 2026-12-03 — work at ff21b16 (bogart flip+bootstrap fixtures, vandelay release_flip-at-HEAD fixtures, 3/3 green, deferred reds D1/E1/E3 annotated in-file with owner phases); baseline re-verified at approval: cargo test --all 80/80 green at a7bddda.
