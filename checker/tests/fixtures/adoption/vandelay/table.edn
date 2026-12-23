@@ -1,0 +1,12 @@
+;; Purpose: synthetic mirror of vandelay's machine table.
+;; Responsibilities: same machines, fields, barriers, evidence states and verdict
+;;   as the adopter's file. Every host, path, digest and id is made up.
+;; Rationale: the adopter repo is private and this one is public, so nothing is
+;;   copied. `just adopt-drift-check` pins the real tables and declarations.
+{:machines
+ {:M-install {:kind :admission :outcomes #{:staged :installed :activated}}
+  :M-config  {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table}}
+  :M-flip    {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
+  :M-verify  {:kind :admission :outcomes #{:pass :fail}}
+  :M-record  {:kind :admission :outcomes #{:slot-open :appended}}
+  :M-docs    {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}

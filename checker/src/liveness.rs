@@ -1,7 +1,7 @@
 //! P4 liveness meta-property (campanas-51x, design §Implementation phases
 //! P4 row): two properties measured over declared data. Pure — everything
-//! derives from the arguments; the adoption trees are read by the test,
-//! never by this module.
+//! derives from the arguments; the adoption fixtures are read by the
+//! test, never by this module.
 //!
 //! 1. Barrier-order acyclicity ([`barrier_order_cycles`]): nodes =
 //!    machines; edges = declared barrier order (edge A→B when a barrier
@@ -15,7 +15,7 @@
 //! 2. False-refusal measurement ([`run_case`] + [`FalseRefusalReport`]):
 //!    refusing a declaration that should proceed is a defect symmetric to
 //!    B6 (gate ran-but-didn't-enforce). The design row demands the rate be
-//!    measured over an independent corpus — the 53f adoption trees plus
+//!    measured over an independent corpus — the mirrored 53f adoption trees plus
 //!    separately authored adversarial declarations (the author-labeled
 //!    fixture corpus alone is circular) — and REPORTED as data, not
 //!    asserted. The report carries the self-extraction diff: which
@@ -169,7 +169,7 @@ enum Visit {
 /// project's author with the checker, adoption cases do not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaseOrigin {
-    /// A 53f adoption tree read from disk (read-only).
+    /// A synthetic mirror of a 53f adoption tree.
     Adoption(&'static str),
     /// A separately authored adversarial declaration (construct family tag).
     Authored(&'static str),

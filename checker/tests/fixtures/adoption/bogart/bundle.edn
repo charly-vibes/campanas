@@ -1,0 +1,23 @@
+;; Purpose: synthetic mirror of bogart's extraction bundle.
+;; Responsibilities: same machines, fields, barriers, evidence states and verdict
+;;   as the adopter's file. Every host, path, digest and id is made up.
+;; Rationale: the adopter repo is private and this one is public, so nothing is
+;;   copied. `just adopt-drift-check` pins the real tables and declarations.
+;;   This bundle is a frozen snapshot: real bundles change on every extraction.
+{:extracted
+ {:live-install-table
+  {:evidence-state :known
+   :value {"deploy/app.service" "sha256:service-v1"
+           "deploy/surfaces.edn" "sha256:surfaces-v1"
+           "deploy/reads.edn" "sha256:reads-v1"}
+   :source "ssh app-host 'sudo sha256sum /etc/app/*'" :observed-at "2026-12-03T21:00:00Z"}
+  :pinned-healthz-read
+  {:evidence-state :known :value "healthz 200"
+   :source "ssh app-host 'curl http://localhost/healthz'" :observed-at "2026-12-03T21:00:00Z"}
+  :record-registry
+  {:evidence-state :known :value ["attempt-1" "attempt-2"]
+   :source "ssh app-host 'sudo cat /var/lib/app/attempts.jsonl'" :observed-at "2026-12-03T21:00:00Z"}}
+ :machines
+ {:M-gate {:state :green :evidence-state :known
+           :source "gate report + /var/lib/app/attempts.jsonl last row" :observed-at "2026-12-03T21:00:00Z"}}
+ :reference-time "2026-12-03T21:00:00Z"}

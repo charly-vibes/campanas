@@ -1,0 +1,14 @@
+;; Purpose: synthetic mirror of vandelay's first deploy (D1, refuses inv-11).
+;; Responsibilities: same machines, fields, barriers, evidence states and verdict
+;;   as the adopter's file. Every host, path, digest and id is made up.
+;; Rationale: the adopter repo is private and this one is public, so nothing is
+;;   copied. `just adopt-drift-check` pins the real tables and declarations.
+{:operation {:kind :bootstrap :risk-class :high}
+ :fields
+ {:bootstrap-mechanism {:epistemic-class :declarable :evidence-state :declared
+                        :value "manual-bootstrap"}}
+ :barriers
+ {:flip {:kind :locked
+         :preconditions
+         [{:machine :M-flip :state :never-live :predicate :enforcement
+           :propagation :bootstrap-mechanism :extracted :enforcement-chain}]}}}

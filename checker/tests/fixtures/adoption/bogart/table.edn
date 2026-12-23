@@ -1,0 +1,14 @@
+;; Purpose: synthetic mirror of bogart's machine table.
+;; Responsibilities: same machines, fields, barriers, evidence states and verdict
+;;   as the adopter's file. Every host, path, digest and id is made up.
+;; Rationale: the adopter repo is private and this one is public, so nothing is
+;;   copied. `just adopt-drift-check` pins the real tables and declarations.
+{:machines
+ {:M-build   {:kind :admission :outcomes #{:refused :built}}
+  :M-gate    {:kind :admission :outcomes #{:refused :green :red}}
+  :M-config  {:kind :admission :outcomes #{:refused :matched :mismatched}}
+  :M-install {:kind :admission :outcomes #{:refused :installed :activated}}
+  :M-flip    {:kind :admission :outcomes #{:refused :applied :noop}}
+  :M-verify  {:kind :admission :outcomes #{:refused :passed :failed}}
+  :M-record  {:kind :admission :outcomes #{:refused :appended}}
+  :M-docs    {:kind :admission :outcomes #{} :declared-empty true}}}

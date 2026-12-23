@@ -32,6 +32,12 @@ census-check:
 # above (invariant 6, dogfooded).
 DECLARED_VANDELAY_FLIP_SHA := "5db34e1da508ee8adfa4a088edae382c92319f629ddeff95b816168a6a91efa5"
 DECLARED_BOGART_PIPELINE_TREE_SHA := "d319e2812614c6f8684d70767f4ad400c82ace76b8b09c5e19a19173f415a51f"
+# Adopter tables + declarations mirrored in checker/tests/fixtures/adoption
+# (campanas-dl0.3). Bundles are left out: every extraction changes them.
+DECLARED_VANDELAY_ADOPTION_SHA := "12d2e3ed5831317c239a294737fb1cb65691f9354fce06031693ce3d63ae152c"
+DECLARED_BOGART_ADOPTION_SHA := "3037f998200191ccbb710cf5ce6f3f816cb8e5659c0b25162c85b32300e2bc15"
+VANDELAY_ADOPTION := "campanas/table.edn campanas/deploy.edn campanas/first-deploy.edn campanas/runbook.edn"
+BOGART_ADOPTION := "deploy/campanas/table.edn deploy/campanas/declaration.edn"
 
 # Print the digests the adoption fixtures currently pin (committed state).
 # env -u: hook environments export GIT_DIR, which overrides -C and would
@@ -39,12 +45,16 @@ DECLARED_BOGART_PIPELINE_TREE_SHA := "d319e2812614c6f8684d70767f4ad400c82ace76b8
 adopt-digests:
     @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1
     @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1
+    @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay ls-tree HEAD {{VANDELAY_ADOPTION}} | sha256sum | cut -d' ' -f1
+    @env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree HEAD {{BOGART_ADOPTION}} | sha256sum | cut -d' ' -f1
 
 # Refuse when an adopted source drifted from what the fixtures pin.
 adopt-drift-check:
     #!/usr/bin/env bash
     got_flip=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay show HEAD:scripts/release_flip.sh | sha256sum | cut -d' ' -f1)
     got_tree=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree -r HEAD openspec/changes/add-release-pipeline | sha256sum | cut -d' ' -f1)
+    got_vandelay=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/vandelay ls-tree HEAD {{VANDELAY_ADOPTION}} | sha256sum | cut -d' ' -f1)
+    got_bogart=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C ../../at/bogart ls-tree HEAD {{BOGART_ADOPTION}} | sha256sum | cut -d' ' -f1)
     status=0
     if [ "$got_flip" != "{{DECLARED_VANDELAY_FLIP_SHA}}" ]; then
         echo "REFUSED: vandelay release_flip.sh ($got_flip) drifted from the digest the adoption fixtures pin ({{DECLARED_VANDELAY_FLIP_SHA}}) — re-read the source, update the fixtures and this digest"
@@ -52,6 +62,14 @@ adopt-drift-check:
     fi
     if [ "$got_tree" != "{{DECLARED_BOGART_PIPELINE_TREE_SHA}}" ]; then
         echo "REFUSED: bogart add-release-pipeline tree ($got_tree) drifted from the digest the adoption fixtures pin ({{DECLARED_BOGART_PIPELINE_TREE_SHA}}) — re-read the source, update the fixtures and this digest"
+        status=1
+    fi
+    if [ "$got_vandelay" != "{{DECLARED_VANDELAY_ADOPTION_SHA}}" ]; then
+        echo "REFUSED: vandelay adoption table/declarations ($got_vandelay) drifted from the pinned digest ({{DECLARED_VANDELAY_ADOPTION_SHA}}) — re-read them, update the synthetic mirrors in checker/tests/fixtures/adoption and this digest; never copy real values"
+        status=1
+    fi
+    if [ "$got_bogart" != "{{DECLARED_BOGART_ADOPTION_SHA}}" ]; then
+        echo "REFUSED: bogart adoption table/declaration ($got_bogart) drifted from the pinned digest ({{DECLARED_BOGART_ADOPTION_SHA}}) — re-read them, update the synthetic mirrors in checker/tests/fixtures/adoption and this digest; never copy real values"
         status=1
     fi
     if [ "$status" -ne 0 ]; then exit "$status"; fi

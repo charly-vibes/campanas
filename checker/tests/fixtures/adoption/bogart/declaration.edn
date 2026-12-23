@@ -1,0 +1,26 @@
+;; Purpose: synthetic mirror of bogart's live-release declaration (proceeds).
+;; Responsibilities: same machines, fields, barriers, evidence states and verdict
+;;   as the adopter's file. Every host, path, digest and id is made up.
+;; Rationale: the adopter repo is private and this one is public, so nothing is
+;;   copied. `just adopt-drift-check` pins the real tables and declarations.
+{:operation {:kind :deploy :risk-class :high}
+ :fields
+ {:gate-set {:epistemic-class :declarable :evidence-state :declared
+             :value [:test-suite]}
+  :install-digest
+  {:epistemic-class :declarable :evidence-state :declared
+   :value {"deploy/app.service" "sha256:service-v1"
+           "deploy/surfaces.edn" "sha256:surfaces-v1"
+           "deploy/reads.edn" "sha256:reads-v1"}}
+  :attempt-id {:epistemic-class :decided :evidence-state :declared
+               :value "attempt-3"}}
+ :barriers
+ {:flip
+  {:kind :locked
+   :preconditions
+   [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+    {:machine :M-config :predicate :consistency
+     :declared :install-digest :extracted :live-install-table}
+    {:machine :M-verify :predicate :feasibility :wait :pinned-healthz-read
+     :bounds {:max-wait "PT2M" :on-expiry :refuse}}
+    {:machine :M-record :predicate :presence :field :attempt-id}]}}}

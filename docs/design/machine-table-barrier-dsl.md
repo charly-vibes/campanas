@@ -450,7 +450,15 @@ end-to-end refuse case).
 Measured by `checker/src/liveness.rs` +
 `checker/tests/liveness_red_first.rs` (iteration command:
 `cargo test --test liveness_red_first`; the module is pure — the
-adoption trees are read read-only by the test, never by the checker).
+adoption fixtures are read by the test, never by the checker).
+
+**Adoption fixtures (2026-12-22, campanas-dl0.3).** The numbers below were
+measured on 2026-12-03 against the adopters' own files, read from disk.
+The suite now reads synthetic mirrors in `checker/tests/fixtures/adoption/`,
+because the adopter repos are private and CI cannot see them. The mirrors
+keep the machines, fields, barriers, evidence states and verdicts; every
+host, path, digest and id is made up. `just adopt-drift-check` pins the real
+tables and declarations. Bundles are frozen snapshots and are not pinned.
 
 **Acyclicity: 0 cycles.** Barriers iterate in EDN map key order (the
 evaluator's order); edges run pairwise from each precondition to every

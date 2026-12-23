@@ -1,8 +1,10 @@
 //! P4 liveness red-first (campanas-51x, design §Implementation phases P4
 //! row): barrier-order acyclicity + a MEASURED false-refusal rate over an
 //! independent corpus. The author-labeled fixture corpus alone is circular,
-//! so the rate runs over (a) the two 53f adoption trees read from disk
-//! (read-only) and (b) separately authored adversarial SHOULD-PROCEED
+//! so the rate runs over (a) synthetic mirrors of the two 53f adoption
+//! trees (tests/fixtures/adoption: the adopter repos are private, so
+//! structure and verdicts are mirrored and no real value is copied) and
+//! (b) separately authored adversarial SHOULD-PROCEED
 //! declarations in the C1–C6 vocabulary — each with its own inline table +
 //! bundle. The rate is REPORTED as data (printed here, carried in the
 //! returned struct), asserted only as a [0,1] bound; the design row says
@@ -23,10 +25,10 @@ use campanas_checker::read::read;
 use campanas_checker::schema::validate_table;
 use campanas_checker::value::Value;
 
-const BOGART: &str = "/var/home/sasha/para/areas/dev/gh/at/bogart/deploy/campanas";
-const VANDALEY: &str = "/var/home/sasha/para/areas/dev/gh/at/vandelay/campanas";
+const BOGART: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/adoption/bogart");
+const VANDALEY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/adoption/vandelay");
 
-/// Read an EDN file from disk (adoption trees are read-only inputs).
+/// Read an EDN fixture from disk.
 fn disk(path: &str) -> Value {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
     read(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
@@ -127,7 +129,7 @@ fn authored_self_gate_cycle_is_found() {
     assert_eq!((c.edges[0].after, c.edges[0].gates), (0, 1));
 }
 
-/// The adoption corpus cases read from disk. bogart's live-release and
+/// The mirrored adoption corpus cases. bogart's live-release and
 /// vandelay's runbook pair honestly proceed (SHOULD-PROCEED candidates);
 /// vandelay's first-deploy (D1) and deploy (E1) pairs expect REFUSE and are
 /// excluded from the false-refusal denominator.

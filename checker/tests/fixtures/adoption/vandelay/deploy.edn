@@ -1,0 +1,24 @@
+;; Purpose: synthetic mirror of vandelay's deploy declaration (E1, refuses inv-6).
+;; Responsibilities: same machines, fields, barriers, evidence states and verdict
+;;   as the adopter's file. Every host, path, digest and id is made up.
+;; Rationale: the adopter repo is private and this one is public, so nothing is
+;;   copied. `just adopt-drift-check` pins the real tables and declarations.
+{:operation {:kind :deploy :risk-class :high}
+ :fields
+ {:expected-base {:epistemic-class :declarable :evidence-state :declared
+                  :value "release-1"}
+  :config-digests {:epistemic-class :declarable :evidence-state :declared
+                   :value {"deploy/app.service" "sha256:service-v2"
+                           "deploy/app.env" "sha256:env-v2"}}
+  :attempt-id {:epistemic-class :declarable :evidence-state :declared
+               :value "attempt-1"}}
+ :barriers
+ {:flip {:kind :locked
+         :preconditions
+         [{:machine :M-config :predicate :consistency
+           :declared :config-digests :extracted :installed-configs}
+          {:machine :M-flip :state :base-verified :predicate :consistency
+           :declared :expected-base :extracted :live-symlink-target}
+          {:machine :M-verify :predicate :feasibility :wait :pinned-read
+           :bounds {:max-wait "PT1M" :on-expiry :refuse}}
+          {:machine :M-record :predicate :presence :field :attempt-id}]}}}
