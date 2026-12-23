@@ -31,7 +31,7 @@ census-check:
 # AND the digest here — never silently. Same pattern as DECLARED_CENSUS_COUNT
 # above (invariant 6, dogfooded).
 DECLARED_VANDELAY_FLIP_SHA := "5db34e1da508ee8adfa4a088edae382c92319f629ddeff95b816168a6a91efa5"
-DECLARED_BOGART_PIPELINE_TREE_SHA := "c75f54ada94a748dafe2ed4d0db88434d58de607782e3e48fc31503742eda2b9"
+DECLARED_BOGART_PIPELINE_TREE_SHA := "d319e2812614c6f8684d70767f4ad400c82ace76b8b09c5e19a19173f415a51f"
 
 # Print the digests the adoption fixtures currently pin (committed state).
 # env -u: hook environments export GIT_DIR, which overrides -C and would

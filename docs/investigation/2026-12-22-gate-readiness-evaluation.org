@@ -1,0 +1,407 @@
+#+title: Gate-readiness evaluation — is campanas check safe to put in front of a release?
+#+date: 2026-12-22
+#+scope: black-box runs of the campanas binary at af4a2ba, plus the real bogart and vandelay adoption files
+#+question: Does the checker work, and does it ever say proceed when it should refuse?
+#+status: findings as of af4a2ba, filed as campanas-dl0 and children; fix status lives in the tracker
+#+review: rule-of-5 universal 2026-12-22 on the tickets — 19 findings, applied to the tickets the same day
+
+* Verdict
+
+The checker runs and catches real mismatches, but it is not safe as a
+release gate yet: it returns proceed for inputs its own design refuses.
+
+* What works
+
+- 205 of 205 workspace tests pass locally; clippy is clean.
+- Exit codes, EDN verdicts and =file:line= on refusals match the CLI contract.
+- Bogart live proceeds; bogart repo-drift refuses. Vandelay E1 and D1 refuse.
+- A missing bundle, a wrong machine state, stale credentials and malformed
+  EDN refuse, except for the bundle-less case under campanas-dl0.8.
+
+* Operational findings
+
+- campanas-dl0.26: vandelay =docs/runbook.md= hashes to =dfb3ffbf…=, its pin
+  is =60df4213…=, and E3 still proceeds on a bundle from 2026-12-03.
+- campanas-dl0.27: bogart checks a bundle from 2026-12-03. Re-extracting is not
+  enough: =extract.py= opens =release-gate-report-435d599-2026-12-03.json= by
+  name and stamps the gate state with the current time.
+- campanas-dl0.1: freshness compares against =:reference-time=, which the
+  bundle supplies itself, so an old bundle never looks old.
+- campanas-dl0.2: vandelay =just campanas-check= stops at D1, which is expected
+  to refuse, so E1 and E3 never run.
+- campanas-dl0.3: CI on main is red (run 47228520339). Five liveness tests read
+  =/var/home/sasha/…=. The same coupling means a fresh vandelay bundle makes
+  =adoption_cases_verdict_as_expected= fail (simulated in a scratch copy).
+- campanas-dl0.4: =just test= skips the 23 edn-vibes tests.
+- campanas-dl0.5: the commit-msg hook runs =just gate=, which refuses because
+  bogart's pinned tree moved from dc28d57 by 6 lines in =tasks.md=.
+- campanas-dl0.12: bogart's extractor marks the health read =:known= whatever
+  HTTP code it gets, so the repro below is reachable in the real pipeline.
+- campanas-dl0.22: bogart's and vandelay's tables omit =:requires-operator= and
+  =:requires-constraints=. Under the canonical table, bogart's live
+  declaration refuses for a missing =:principal=.
+- campanas-dl0.28, .29, .30: no release script calls the checker, and the
+  adopter recipes run =target/debug/campanas=.
+- campanas-dl0.16: the reported 0/11 rate covers false refusals only.
+- campanas-dl0.20: 2,000 nested vectors abort with SIGABRT (debug build); 200 is fine.
+- campanas-dl0.23, .24, .25: no =--help=; the default table resolves only from
+  the repo root; the README never mentions the command.
+
+* Limits
+
+- The evaluator also wrote the tickets and reviewed them. No independent
+  reviewer has looked at them.
+- Bogart's extraction was read, not run: it needs ssh and sudo on the box.
+
+* Repros
+
+Run from the repo root, so the default table resolves:
+
+#+begin_src sh
+target/debug/campanas check --declaration declaration.edn --extraction bundle.edn; echo $?
+#+end_src
+
+Each result below was produced by running exactly the text shown. Tokens are fake.
+
+** campanas-dl0.6 — Drill evidence is only declared
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :drill {:epistemic-class :declarable :evidence-state :declared :value "x"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-restore :predicate :verification :field :drill :not :stale}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.6 — Drill evidence is contradicted
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :drill {:epistemic-class :declarable :evidence-state :contradicted :value "x"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-restore :predicate :verification :field :drill :not :stale}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.7 — Unknown evidence, default with every flag false
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :drill {:epistemic-class :declarable :evidence-state :unknown :value "x" :default {:value "x" :justification {:deterministic false :documented false :reproducible false :non-destructive false :environment-independent false :risk-safe false}}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-restore :predicate :verification :field :drill :not :stale}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.8 — Unlockable flip, no bundle, drill self-declared :verified
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:drill {:epistemic-class :declarable :evidence-state :verified :value "x"}
+          :rollback {:epistemic-class :declarable :evidence-state :declared :value "prev"}}
+ :barriers {:flip {:kind :unlockable :preconditions [
+   {:machine :M-restore :predicate :verification :field :drill :not :stale}
+   {:machine :M-restore :predicate :presence :field :rollback}]}}}
+#+end_src
+
+Run without =--extraction=.
+
+** campanas-dl0.9 — High-risk deploy gated only on M-docs
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:w {:epistemic-class :declarable :evidence-state :declared :value #{:x}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-docs :state :generated-from-probe :predicate :non-empty-set :field :w}]}}}
+
+;; bundle.edn
+{:machines {:M-docs {:state :generated-from-probe :evidence-state :known}}}
+#+end_src
+
+** campanas-dl0.10 — Evidence observed in 2099
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-credential :predicate :freshness :extracted :cred :stale-after "PT1H"}]}}}
+
+;; bundle.edn
+{:extracted {:cred {:evidence-state :known :value "ok" :observed-at "2099-01-01T00:00:00Z"}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.11 — max-wait is not a duration
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-verify :predicate :feasibility :wait :hz :bounds {:max-wait "banana" :on-expiry :refuse}}]}}}
+
+;; bundle.edn
+{:extracted {:hz {:evidence-state :known :value "healthz 200"}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.12 — Health read observed, but failing
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-verify :predicate :feasibility :wait :hz :bounds {:max-wait "PT2M" :on-expiry :refuse}}]}}}
+
+;; bundle.edn
+{:extracted {:hz {:evidence-state :known :value "healthz 503"}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.13 — Scalar against a set that contains it
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :a {:epistemic-class :declarable :evidence-state :declared :value "x"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :mutually-exclusive}]}}}
+
+;; bundle.edn
+{:extracted {:b {:evidence-state :known :value #{"x" "y"}}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.14 — Misspelled and unknown precondition keys
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-gate :predicate :non-empty-set :field :gate-set :stat :red :foo 1}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.15 — Text after the timestamp offset
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-credential :predicate :freshness :extracted :cred :stale-after "PT1H"}]}}}
+
+;; bundle.edn
+{:extracted {:cred {:evidence-state :known :value "ok" :observed-at "2026-12-03T11:30:00+00:00junk"}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.17 — Token in :attempt-id is refused but printed on stdout
+
+Today: exit 1 (refuse). Wanted: refuse without printing the token.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :attempt-id {:epistemic-class :declarable :evidence-state :declared :value "ghp_FAKEFAKE"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.17 — Token in a mismatch is printed on stderr
+
+Today: exit 1 (refuse). Wanted: refuse without printing the token.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :a {:epistemic-class :declarable :evidence-state :declared :value "ghp_FAKEFAKE"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-config :predicate :consistency :declared :a :extracted :b}]}}}
+
+;; bundle.edn
+{:extracted {:b {:evidence-state :known :value "other"}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.18 — Secret in :operation
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high :note "password=hunter2"}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.18 — Token in a :default value
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :z {:epistemic-class :declarable :evidence-state :unknown :value "ok" :default {:value "ghp_FAKEFAKE" :justification {:deterministic true :documented true :reproducible true :non-destructive true :environment-independent true :risk-safe true}}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.18 — Secret behind a string map key
+
+Today: exit 0 (proceed). Wanted: refuse.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :a {:epistemic-class :declarable :evidence-state :declared :value {"password" "hunter2"}}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.19 — Region name matches the akia pattern
+
+Today: exit 1 (refuse). Wanted: proceed.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :a {:epistemic-class :declarable :evidence-state :declared :value "slovakia-region"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}
+
+;; bundle.edn
+{:extracted {}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.21 — Two different maps under :unique
+
+Today: exit 1 (refuse). Wanted: proceed.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :a {:epistemic-class :declarable :evidence-state :declared :value "x"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :unique}]}}}
+
+;; bundle.edn
+{:extracted {:b {:evidence-state :known :value [{:id 1} {:id 2}]}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
+
+** campanas-dl0.21 — Namespaced keywords under :unique
+
+Today: exit 1 (refuse). Wanted: proceed.
+
+#+begin_src clojure
+;; declaration.edn
+{:operation {:kind :deploy :risk-class :high}
+ :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+          :a {:epistemic-class :declarable :evidence-state :declared :value "x"}}
+ :barriers {:flip {:kind :locked :preconditions [
+   {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+   {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :unique}]}}}
+
+;; bundle.edn
+{:extracted {:b {:evidence-state :known :value [:a/x :b/x]}}
+ :machines {:M-gate {:state :green :evidence-state :known}}
+ :reference-time "2026-12-03T12:00:00Z"}
+#+end_src
