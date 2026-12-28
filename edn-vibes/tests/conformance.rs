@@ -217,6 +217,27 @@ fn corpus_conformance() {
     }
 }
 
+/// dl0.20: nesting beyond the reader's bound refuses — a parse refusal,
+/// never a stack-overflow abort. Brackets inside strings and after `;`
+/// comments must not inflate the depth.
+#[test]
+fn nesting_beyond_the_bound_refuses() {
+    let deep = format!("{}{}", "[".repeat(101), "]".repeat(101));
+    let r = parse(&deep).expect_err("101-deep nesting refuses");
+    assert!(r.message.contains("nesting deeper than 100"), "{}", r.message);
+
+    let ok = format!("{}{}", "[".repeat(100), "]".repeat(100));
+    assert!(parse(&ok).is_ok(), "100-deep nesting parses");
+
+    // Brackets inside a string are payload, not structure.
+    let in_string = format!("\"{}\"", "[".repeat(200));
+    assert!(parse(&in_string).is_ok(), "brackets inside a string do not count toward the depth");
+
+    // Brackets after a comment are commentary, not structure.
+    let in_comment = format!("; {}\n1", "[".repeat(600));
+    assert!(parse(&in_comment).is_ok(), "brackets inside a comment do not count toward the depth");
+}
+
 #[test]
 fn no_panic_spot_check() {
     for s in ["#_", "#", "^", "##", "\\", "{:a", "[:a)", "#{1 2}", "#inst", "1e999",

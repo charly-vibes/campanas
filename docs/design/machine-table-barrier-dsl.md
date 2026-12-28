@@ -543,9 +543,23 @@ campanas check [--table <path>] --declaration <path> [--extraction <path>] [--re
   future-dated evidence refuses unconditionally. Adopters derive the
   flag's value from their own clock at call time — outside the
   checker's purity boundary.
-- Exit codes: 0 = proceed; 1 = refuse (including parse errors — the
-  reader contract's "parse error yields a refusal verdict, not a
-  panic"); 2 = usage error (bad flags, missing file — not a verdict).
+- `--help` / `--version` (dl0.23) print the contract and exit 0.
+- The default `--table` is the CANONICAL TABLE EMBEDDED IN THE BINARY
+  (dl0.24) — the same bytes `checker/table.edn` holds at build time — so
+  an adopter check runs from any working directory. Passing `--table`
+  overrides it.
+- The reader bounds bracket nesting (dl0.20): a form nested deeper than
+  the bound refuses as a parse error instead of overflowing the
+  recursive parser's stack — a parse error is a refusal verdict, never
+  an abort.
+- Exit codes: 0 = proceed (or `--help`/`--version`); 1 = refuse
+  (including parse errors — the reader contract's "parse error yields a
+  refusal verdict, not a panic"); 2 = usage error (bad flags, missing
+  file — not a verdict).
+- The binary adopters run is an explicit release install (`just
+  campanas-install` → `~/.local/bin/campanas`, version via
+  `campanas --version`, dl0.30) — never `target/debug`, which any
+  build or test run in the checker repo mutates.
 - stdout: the verdict as EDN data, exactly the §Core verdict contract
   shapes — `(proceed {:record-event {...}})` / `(refuse
   {:first-unmet-machine :M-gate ... :record-event {...}})`.

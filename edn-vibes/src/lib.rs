@@ -18,6 +18,7 @@ pub fn parse(input: &str) -> Result<Node, Refusal> {
             message: "empty input: exactly one top-level form is required".into(),
         });
     }
+    reject_deep_nesting(input)?;
     let mut reader = SourceReader::new(input);
     let node = clojure_reader::parse::parse(&mut reader)
         .map_err(|err| refusal_from_error(input, &err))?;
@@ -27,6 +28,65 @@ pub fn parse(input: &str) -> Result<Node, Refusal> {
 }
 
 /// True when the input contains only whitespace and `;` line comments.
+/// dl0.20: the upstream parser is a recursive descent — a pathological
+/// nesting depth overflows the stack and aborts the process instead of
+/// producing a refusal verdict. A linear, non-recursive scan bounds the
+/// bracket depth first: beyond [`MAX_NESTING`] the input is refused (a
+/// parse error is a refusal verdict, never a panic). Real tables and
+/// declarations nest a handful of levels; 100 is orders of magnitude of
+/// headroom and keeps every frame budget safe on even a 2 MiB stack (the
+/// upstream parser's frames are large).
+///
+/// The scan skips string literals (with escapes) and `;` line comments so
+/// brackets inside them cannot inflate the depth; no other form in the
+/// supported subset carries bracket syntax.
+const MAX_NESTING: usize = 100;
+
+fn reject_deep_nesting(input: &str) -> Result<(), Refusal> {
+    let bytes = input.as_bytes();
+    let mut depth: usize = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                i += 1;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'\\' => i += 1,
+                        b'"' => break,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+            }
+            b';' => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'[' | b'{' | b'(' => {
+                depth += 1;
+                if depth > MAX_NESTING {
+                    return Err(Refusal {
+                        kind: RefusalKind::UnsupportedForm,
+                        line: input[..i].bytes().filter(|&b| b == b'\n').count() + 1,
+                        column: 1,
+                        message: format!(
+                            "nesting deeper than {MAX_NESTING} is refused: the reader's parser is recursive and a deeper form would overflow the stack (dl0.20 — fail-closed, not an abort)"
+                        ),
+                    });
+                }
+            }
+            b']' | b'}' | b')' => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 fn is_effectively_empty(input: &str) -> bool {
     let mut rest = input;
     loop {

@@ -252,6 +252,60 @@ fn bare_invocation_is_usage_error_exit_2() {
     assert!(stdout.is_empty());
 }
 
+/// dl0.23: --help and --version print the contract and exit 0 — usage
+/// errors stay exit 2, so these two flags are their own contract path.
+#[test]
+fn help_and_version_exit_0() {
+    let (code, stdout, stderr) = run(&["--help"]);
+    assert_eq!(code, 0, "--help exits 0");
+    assert!(stdout.contains("usage:"), "help carries the usage line: {stdout}");
+    assert!(stdout.contains("--reference-time"), "help names the time input: {stdout}");
+    assert!(stderr.is_empty());
+    let (code, stdout, _stderr) = run(&["--version"]);
+    assert_eq!(code, 0, "--version exits 0");
+    assert!(stdout.starts_with("campanas "), "version line: {stdout}");
+}
+
+/// dl0.24: with no --table, the embedded canonical table is used — the
+/// check runs from any working directory, not only the repo root.
+#[test]
+fn default_table_resolves_from_any_directory() {
+    let dir = tmpdir("default-table-cwd");
+    // A minimal declaration that validates against the canonical table:
+    // a low-risk rehearsal naming nothing, refusing on empty evidence.
+    let decl = write(&dir, "d.edn", "{:operation {:kind :deploy :risk-class :low}
+  :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:t}}}
+  :barriers {:flip {:kind :locked
+    :preconditions [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}");
+    let previous = std::env::current_dir().expect("cwd");
+    std::env::set_current_dir(&dir).expect("chdir to temp");
+    let out = Command::new(env!("CARGO_BIN_EXE_campanas"))
+        .args(["check", "--declaration", decl.to_str().unwrap()])
+        .output()
+        .expect("binary runs");
+    std::env::set_current_dir(previous).expect("restore cwd");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "empty bundle refuses fail-closed (inv-8 record registry), stderr: {stderr}");
+    assert!(stdout.contains("(refuse {"), "a verdict, not a usage error: {stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// dl0.20: a deeply nested input produces a refusal verdict (exit 1), not a
+/// stack-overflow abort — the parser's nesting depth is bounded and the
+/// overflow becomes a parse refusal.
+#[test]
+fn deeply_nested_input_is_a_refusal_not_an_abort() {
+    let dir = tmpdir("deep-nesting");
+    let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+    let decl = write(&dir, "d.edn", &deep);
+    let (code, stdout, _stderr) = run(&["check", "--declaration", decl.to_str().unwrap()]);
+    assert_eq!(code, 1, "a parse error is a refusal verdict, exit 1");
+    assert!(stdout.contains("(refuse {"), "verdict shape: {stdout}");
+    assert!(stdout.contains(":invariant-id \"read\""), "read refusal: {stdout}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A cyclic barrier-order in the declaration refuses with the "liveness"
 /// invariant and the cycle path named — before any evidence is touched
 /// (campanas-l3s; the cycle check wired into bin/campanas.rs).

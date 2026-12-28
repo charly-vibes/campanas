@@ -116,6 +116,16 @@ ci:
 test:
     cargo test
 
+# dl0.30: the adopter-facing binary is an explicit RELEASE install, versioned
+# and checkable (`campanas --version`) — never target/debug, which any cargo
+# build or test run mutates. Adopters pin the installed path; upgrading is a
+# deliberate re-run of this recipe.
+campanas-install:
+    cargo build --release -p campanas-checker
+    mkdir -p ~/.local/bin
+    install -m 755 target/release/campanas ~/.local/bin/campanas
+    ~/.local/bin/campanas --version
+
 lint:
     ah lint
 

@@ -33,6 +33,32 @@ use campanas_checker::verdict::{read_refusal, schema_refusal, Input, Origin, Ref
 
 const USAGE: &str = "usage: campanas check [--table <path>] --declaration <path> [--extraction <path>] [--reference-time <RFC3339>]";
 
+const HELP: &str = "\
+campanas — admission-safety checker for deployment declarations
+
+usage:
+  campanas check [--table <path>] --declaration <path> [--extraction <path>]
+                 [--reference-time <RFC3339>]
+  campanas --help | --version
+
+inputs:
+  --table            machine table (default: the embedded canonical table,
+                     checker/table.edn at build time)
+  --declaration      the operation, its risk class and its barriers (required)
+  --extraction       evidence bundle observed on the host (optional: absent
+                     means every surface is unknown, which refuses fail-closed)
+  --reference-time   the caller's declared \"now\" (RFC3339); the only time
+                     input — the checker never reads a clock. Required where
+                     the table declares :max-bundle-age or a freshness
+                     precondition runs.
+
+exit codes: 0 proceed, 1 refuse (verdict on stdout as EDN, one human-readable
+line on stderr), 2 usage error. Refusing before any mutation is the point.";
+
+/// dl0.24: the canonical table embedded at build time (the same file the
+/// repo ships); the default `--table` works from any directory.
+const CANONICAL_TABLE: &str = include_str!("../../table.edn");
+
 /// The three input paths the CLI opened — the filename half of every
 /// `<file>:<line>` origin on stderr.
 struct Paths {
@@ -79,11 +105,23 @@ fn main() {
 
 fn run() -> i32 {
     let argv: Vec<String> = std::env::args().collect();
+    // dl0.23: --help and --version are contract, not usage errors.
+    if argv.len() >= 2 && (argv[1] == "--help" || argv[1] == "-h") {
+        println!("{}", HELP);
+        return 0;
+    }
+    if argv.len() >= 2 && (argv[1] == "--version" || argv[1] == "-V") {
+        println!("campanas {}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
     if argv.len() < 2 || argv[1] != "check" {
         return usage(None);
     }
 
     let mut table_path: Option<String> = None;
+    // dl0.24: the canonical table ships in the binary — the default works
+    // from any working directory, not only from the repo root.
+    let mut default_table_used = false;
     let mut declaration_path: Option<String> = None;
     let mut extraction_path: Option<String> = None;
     // dl0.1: the caller's reference moment — the ONLY time input the
@@ -111,10 +149,19 @@ fn run() -> i32 {
 
     // File reads are the boundary. A missing file is a usage error (exit 2,
     // not a verdict); malformed content is a refusal verdict (exit 1).
-    let table_path = table_path.unwrap_or_else(|| "checker/table.edn".into());
+    if table_path.is_none() {
+        default_table_used = true;
+    }
+    let table_path = table_path.unwrap_or_else(|| "checker/table.edn (embedded canonical)".into());
     let (table_text, decl_text, bundle_text) = or_usage(|| -> Result<_, String> {
-        let table_text = std::fs::read_to_string(&table_path)
-            .map_err(|e| format!("cannot read --table {}: {}", table_path, e))?;
+        let table_text = if default_table_used {
+            // dl0.24: the binary carries the canonical table — same bytes the
+            // repo's checker/table.edn holds.
+            CANONICAL_TABLE.to_string()
+        } else {
+            std::fs::read_to_string(&table_path)
+                .map_err(|e| format!("cannot read --table {}: {}", table_path, e))?
+        };
         let decl_text = std::fs::read_to_string(&declaration_path)
             .map_err(|e| format!("cannot read --declaration {}: {}", declaration_path, e))?;
         let bundle_text = match &extraction_path {
