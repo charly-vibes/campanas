@@ -418,7 +418,7 @@ fn d1_first_deploy_without_bootstrap_path_refuses() {
     // EDGE-001: release_flip.sh has no bootstrap path — the declared
     // symlink-swap mechanism is not what enforces the flip.
     let b = read(&d1_bundle("none")).expect("bundle parses");
-    match evaluate(&d, &t, &b) {
+    match evaluate(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())) {
         Verdict::Refuse(r) => {
             assert_eq!(r.invariant_id, "inv-11", "{}", r.detail);
             assert_eq!(r.predicate_class, campanas_checker::schema::PredicateClass::Enforcement);
@@ -438,7 +438,7 @@ fn d1_bootstrap_path_declared_and_enforced_proceeds() {
     let b = read(&d1_bundle("symlink-swap")).expect("bundle parses");
     validate_declaration(&d, &t).expect("declaration validates");
     assert!(
-        matches!(evaluate(&d, &t, &b), Verdict::Proceed { .. }),
+        matches!(evaluate(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())), Verdict::Proceed { .. }),
         "a bootstrap path the executor actually enforces proceeds"
     );
 }
@@ -478,7 +478,7 @@ fn e3_stale_runbook_refuses_against_doc_probe() {
     validate_declaration(&d, &t).expect("declaration validates");
     // DOC-001: the runbook claims v2; the live box's docs probe says v3.
     let b = read(&e3_bundle("sha256:probe-v3")).expect("bundle parses");
-    match evaluate(&d, &t, &b) {
+    match evaluate(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())) {
         Verdict::Refuse(r) => {
             assert_eq!(r.invariant_id, "inv-5", "{}", r.detail);
             assert_eq!(r.predicate_class, campanas_checker::schema::PredicateClass::Consistency);
@@ -494,7 +494,7 @@ fn e3_probed_runbook_agrees_proceeds() {
     let b = read(&e3_bundle("sha256:runbook-v2")).expect("bundle parses");
     validate_declaration(&d, &t).expect("declaration validates");
     assert!(
-        matches!(evaluate(&d, &t, &b), Verdict::Proceed { .. }),
+        matches!(evaluate(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())), Verdict::Proceed { .. }),
         "runbook matching the doc probe proceeds"
     );
 }
@@ -534,7 +534,7 @@ fn e1_partial_installed_configs_refuse_never_skip() {
     // host's installed set — partial coverage is a refusal, never a skip.
     let partial = ":app.conf \"sha256:cfg\"";
     let b = read(&e1_bundle(partial)).expect("bundle parses");
-    match evaluate(&d, &t, &b) {
+    match evaluate(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())) {
         Verdict::Refuse(r) => {
             assert_eq!(r.invariant_id, "inv-6", "{}", r.detail);
             assert_eq!(r.predicate_class, campanas_checker::schema::PredicateClass::Consistency);
@@ -554,7 +554,7 @@ fn e1_full_installed_configs_proceed() {
     validate_declaration(&d, &t).expect("declaration validates");
     let b = read(&e1_bundle(&e1_full_configs())).expect("bundle parses");
     assert!(
-        matches!(evaluate(&d, &t, &b), Verdict::Proceed { .. }),
+        matches!(evaluate(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())), Verdict::Proceed { .. }),
         "full config coverage with matching digests proceeds"
     );
 }

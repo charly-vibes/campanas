@@ -17,6 +17,115 @@
 use crate::schema::PredicateClass;
 use crate::value::{map, Span, Value, Sym};
 
+// --- inv-15 secret-shape vocabulary (dl0.17/dl0.18/dl0.19) --------------
+
+/// Secret-shape patterns over string payloads: credential assignments,
+/// embedded token prefixes, PEM blocks. Deliberately shallow — a shape
+/// check, not a scanner product. False positives are cheap (a refusal is a
+/// record; nothing mutated); false negatives are permanent (inv-5/inv-8:
+/// the artifact carries what it was built against and M-record is
+/// append-only). Matched case-insensitively EXCEPT the AWS key id shape,
+/// which has its own structural check (dl0.19: "akia" inside a word is not
+/// a key — "slovakia-region" proceeds, AKIAIOSFODNN7EXAMPLE refuses).
+pub const SECRET_PAYLOAD_PATTERNS: &[&str] = &[
+    "password=", "passwd=", "pwd=", "secret=", "secret_key", "secretkey",
+    "api_key", "api-key", "apikey", "access_key", "access-key", "auth_token",
+    "bearer ", "-----begin", "ghp_", "github_pat_",
+    "xoxb-", "xoxp-", "xoxa-", "sk_live_", "sk-ant-", "sk-proj-",
+];
+
+/// Secret-shape patterns over keyword/symbol NAMES (and string map keys —
+/// a key naming a secret is a secret, dl0.18) naming secret material.
+/// The credential MACHINE vocabulary (:M-credential, :credential-liveness)
+/// is deliberately absent — the machine table owns it; the scan targets
+/// payload-shape names only.
+pub const SECRET_NAME_PATTERNS: &[&str] = &[
+    "secret", "password", "passwd", "api_key", "api-key", "apikey",
+    "private_key", "private-key", "access_key", "access-key", "auth_token",
+];
+
+/// dl0.19: an AWS access key id is structural, not a substring —
+/// case-sensitive `AKIA` + exactly 16 uppercase alphanumerics, so
+/// "slovakia-region" (lowercase, inside a word) never matches while
+/// AKIAIOSFODNN7EXAMPLE does.
+pub fn aws_key_id_span(s: &str) -> Option<(usize, usize)> {
+    let bytes = s.as_bytes();
+    let mut start = 0;
+    while let Some(idx) = s[start..].find("AKIA") {
+        let at = start + idx;
+        let end = at + 20; // AKIA + 16 chars = 20
+        if end <= bytes.len()
+            && bytes[at + 4..end]
+                .iter()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        {
+            return Some((at, end));
+        }
+        start = at + 1;
+    }
+    None
+}
+
+/// The first secret-shape hit in a STRING payload: a payload pattern (or
+/// the AWS key id shape). Returns the pattern for the refusal's message —
+/// the matched pattern, never the payload.
+pub fn payload_shaped(s: &str) -> Option<String> {
+    let lower = s.to_lowercase();
+    if let Some(p) = SECRET_PAYLOAD_PATTERNS.iter().find(|p| lower.contains(**p)) {
+        return Some((*p).to_string());
+    }
+    aws_key_id_span(s).map(|_| "AKIA + 16 key characters (AWS key id shape)".to_string())
+}
+
+/// The first secret-shape hit in a NAME (keyword, symbol, string map key).
+pub fn name_shaped(s: &str) -> Option<String> {
+    let lower = s.to_lowercase();
+    SECRET_NAME_PATTERNS.iter().find(|p| lower.contains(**p)).map(|p| (*p).to_string())
+}
+
+/// Emission redaction (dl0.17): every refusal detail and rendered verdict
+/// passes through here, so secret-shaped material never reaches stdout,
+/// stderr or the record store. Token-level: the secret-shaped span and the
+/// rest of its token are replaced with a marker — diagnostics stay mostly
+/// readable while the payload disappears.
+pub fn redact(text: &str) -> String {
+    let mut out = text.to_string();
+    // Replace from each payload/keyword hit to the next token delimiter.
+    let is_delim = |b: u8| {
+        b.is_ascii_whitespace() || matches!(b, b'"' | b')' | b'(' | b',' | b'{' | b'}' | b'[' | b']')
+    };
+    loop {
+        let mut hit: Option<(usize, usize)> = None;
+        let lower = out.to_lowercase();
+        for p in SECRET_PAYLOAD_PATTERNS {
+            if let Some(at) = lower.find(p) {
+                let end = out[at..]
+                    .bytes()
+                    .enumerate()
+                    .find(|(i, b)| *i > 0 && is_delim(*b))
+                    .map(|(i, _)| at + i)
+                    .unwrap_or(out.len());
+                // The refusal message names the matched PATTERN — a bare
+                // occurrence of the pattern text (nothing after it in the
+                // token) is that name, not a payload; leave it readable.
+                if end - at == p.len() {
+                    continue;
+                }
+                hit = Some((at, end));
+                break;
+            }
+        }
+        if hit.is_none() {
+            if let Some((at, end)) = aws_key_id_span(&out) {
+                hit = Some((at, end));
+            }
+        }
+        let Some((at, end)) = hit else { break };
+        out.replace_range(at..end, "[REDACTED]");
+    }
+    out
+}
+
 /// The eight evidence states (declaration taxonomy, finding 2) — the
 /// verdict's evidence_state uses this taxonomy, derived from the bundle
 /// surface's observation evidence plus the comparison outcome.
@@ -129,23 +238,27 @@ pub enum Verdict {
 impl Verdict {
     /// Render exactly the §Core verdict contract shape as EDN text.
     pub fn to_edn(&self) -> String {
+        // dl0.17: the record event carries declaration values (the attempt
+        // id, the operation) — the rendered verdict is redacted by the same
+        // pattern set detection uses, so nothing secret-shaped survives
+        // into stdout or the record store.
         match self {
             Verdict::Proceed { record_event } => {
-                format!("(proceed {{:record-event {}}})", record_event.to_edn())
+                redact(&format!("(proceed {{:record-event {}}})", record_event.to_edn()))
             }
             Verdict::Refuse(r) => {
                 let machine = match &r.first_unmet_machine {
                     Some(s) => Value::Keyword(s.clone()).to_edn(),
                     None => "nil".to_string(),
                 };
-                format!(
+                redact(&format!(
                     "(refuse {{:first-unmet-machine {} :invariant-id {:?} :predicate-class {} :evidence-state {} :record-event {}}})",
                     machine,
                     r.invariant_id,
                     predicate_class_keyword(r.predicate_class).to_edn(),
                     r.evidence_state.keyword().to_edn(),
                     r.record_event.to_edn(),
-                )
+                ))
             }
         }
     }
@@ -183,7 +296,9 @@ pub fn read_refusal(detail: String, origin: Option<Origin>) -> RefusalVerdict {
         invariant_id: "read".into(),
         predicate_class: PredicateClass::Presence,
         evidence_state: EvidenceState::Unknown,
-        detail,
+        // dl0.17: a reader error may echo the offending input line — redact
+        // at construction so no emission site can leak.
+        detail: redact(&detail),
         origin,
         record_event: map(vec![
             (Value::k("attempt"), Value::Nil()),
@@ -202,7 +317,9 @@ pub fn schema_refusal(detail: String, predicate_class: PredicateClass, origin: O
         invariant_id: "schema".into(),
         predicate_class,
         evidence_state: EvidenceState::Unknown,
-        detail,
+        // dl0.17: schema details embed declaration values (e.g. a
+        // mis-typed :expect) — redact at construction.
+        detail: redact(&detail),
         origin,
         record_event: map(vec![
             (Value::k("attempt"), Value::Nil()),

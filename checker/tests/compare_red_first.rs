@@ -72,11 +72,13 @@ fn bundle_text(cfg_state: &str, cfg_value: Option<&str>, gate_state: &str, gate_
 }
 
 fn checked(decl: &str, bundle: &str) -> Result<(), Refusal> {
+    // Suite caller time = the fixture bundle's declared reference moment
+    // (dl0.1 migration: production passes --reference-time).
     let t = validate_table(&read(&table_text()).expect("table parses")).expect("table validates");
     let d = read(decl).expect("declaration parses");
     validate_declaration(&d, &t).expect("declaration validates");
     let b = read(bundle).expect("bundle parses");
-    check_comparisons(&d, &t, &b)
+    check_comparisons(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str()))
 }
 
 /// Both consistency surfaces known and matching whatever declaration_text
@@ -184,7 +186,7 @@ fn non_empty_set_ignores_extracted_surfaces() {
           :reference-time \"2026-12-03T12:00:00Z\"}",
     )
     .unwrap();
-    check_comparisons(&d, &t, &b).expect("no :extracted surfaces needed");
+    check_comparisons(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str())).expect("no :extracted surfaces needed");
 }
 
 #[test]
@@ -210,7 +212,7 @@ fn feasibility_missing_surface_refuses_in_p2() {
           :reference-time \"2026-12-03T12:00:00Z\"}",
     )
     .unwrap();
-    let r = check_comparisons(&d, &t, &b)
+    let r = check_comparisons(&d, &t, &b, b.get("reference-time").and_then(|v| v.as_str()))
         .expect_err("a bounded read with no evidence behind it must refuse");
     assert_eq!(r.predicate, PredicateClass::Feasibility, "{}", r.detail);
 }

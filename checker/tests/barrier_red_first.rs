@@ -122,11 +122,14 @@ fn parse_decl(text: &str) -> Value {
 
 /// Run the P2 evaluator end to end on text fixtures.
 fn check(decl_text: &str, bundle_text: &str) -> Verdict {
+    // Suite caller time = the fixture bundle's declared reference moment
+    // (dl0.1 migration: production passes --reference-time).
     let t = table();
     let d = parse_decl(decl_text);
     validate_declaration(&d, &t).expect("declaration validates (schema reds are separate)");
     let b = read(bundle_text).expect("bundle parses");
-    evaluate(&d, &t, &b)
+    let caller = read(&bundle_text).ok().and_then(|b| b.get("reference-time").and_then(|v| v.as_str()).map(|s| s.to_string()));
+    evaluate(&d, &t, &b, caller.as_deref())
 }
 
 fn expect_refuse(v: Verdict, what: &str) -> campanas_checker::verdict::RefusalVerdict {
@@ -310,7 +313,7 @@ fn state_mismatch_refuses_naming_that_machine() {
             );
         }
     }
-    let r = expect_refuse(evaluate(&parse_decl(&text), &table(), &b), "state mismatch");
+    let r = expect_refuse(evaluate(&parse_decl(&text), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())), "state mismatch");
     assert_eq!(r.first_unmet_machine.as_ref().map(|s| s.name.as_str()), Some("M-gate"));
     assert_eq!(r.invariant_id, "inv-1");
 }
@@ -350,7 +353,7 @@ fn state_mismatch_under_locked_barrier_names_inv2() {
     ));
     let b = bundle("", &format!(":M-gate {}", machine_entry(":red", ":known")));
     let r = expect_refuse(
-        evaluate(&d, &table(), &read(&b).unwrap()),
+        evaluate(&d, &table(), &read(&b).unwrap(), read(&b).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())),
         "locked barrier state gate",
     );
     assert_eq!(r.invariant_id, "inv-2", "the lock-held assertion is inv-2");
@@ -363,7 +366,7 @@ fn machine_state_unknown_evidence_refuses() {
         &locked("{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}"),
     ));
     let b = bundle("", &format!(":M-gate {}", machine_entry(":green", ":unknown")));
-    let r = expect_refuse(evaluate(&d, &table(), &read(&b).unwrap()), "unknown machine state");
+    let r = expect_refuse(evaluate(&d, &table(), &read(&b).unwrap(), read(&b).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())), "unknown machine state");
     assert_eq!(r.predicate_class, PredicateClass::Presence);
     assert_eq!(r.evidence_state, EvidenceState::Unknown);
 }
@@ -453,7 +456,7 @@ fn enforcement_diff_refuses_ran_but_did_not_enforce() {
             );
         }
     }
-    let r = expect_refuse(evaluate(&d, &table(), &b), "enforcement diff");
+    let r = expect_refuse(evaluate(&d, &table(), &b, b.get("reference-time").and_then(|v| v.as_str())), "enforcement diff");
     assert_eq!(r.invariant_id, "inv-11");
     assert_eq!(r.predicate_class, PredicateClass::Enforcement);
     assert_eq!(r.evidence_state, EvidenceState::Contradicted);
@@ -496,7 +499,7 @@ fn freshness_past_window_refuses_stale() {
             );
         }
     }
-    let r = expect_refuse(evaluate(&parse_decl(&freshness_decl()), &table(), &b), "stale credentials");
+    let r = expect_refuse(evaluate(&parse_decl(&freshness_decl()), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())), "stale credentials");
     assert_eq!(r.invariant_id, "inv-14");
     assert_eq!(r.predicate_class, PredicateClass::Freshness);
     assert_eq!(r.evidence_state, EvidenceState::Stale);
@@ -514,7 +517,7 @@ fn freshness_without_observed_at_refuses_presence() {
             );
         }
     }
-    let r = expect_refuse(evaluate(&parse_decl(&freshness_decl()), &table(), &b), "missing observed-at");
+    let r = expect_refuse(evaluate(&parse_decl(&freshness_decl()), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())), "missing observed-at");
     assert_eq!(r.predicate_class, PredicateClass::Presence);
 }
 
@@ -525,7 +528,7 @@ fn freshness_without_reference_time_refuses_presence() {
         m.remove(&k("reference-time"));
     }
     let r = expect_refuse(
-        evaluate(&parse_decl(&freshness_decl()), &table(), &b),
+        evaluate(&parse_decl(&freshness_decl()), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())),
         "missing reference time",
     );
     assert_eq!(r.predicate_class, PredicateClass::Presence);
@@ -635,7 +638,7 @@ fn relation_mutually_exclusive_disjoint_proceeds() {
         }
     }
     expect_proceed(
-        evaluate(&parse_decl(&relation_decl(Some("mutually-exclusive"))), &table(), &b),
+        evaluate(&parse_decl(&relation_decl(Some("mutually-exclusive"))), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())),
         "disjoint sets",
     );
 }
@@ -664,7 +667,7 @@ fn relation_superset_of_complete_proceeds() {
         }
     }
     expect_proceed(
-        evaluate(&parse_decl(&relation_decl(Some("superset-of"))), &table(), &b),
+        evaluate(&parse_decl(&relation_decl(Some("superset-of"))), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())),
         "extracted covers declared",
     );
 }
@@ -683,7 +686,7 @@ fn relation_superset_of_missing_element_refuses() {
         }
     }
     let r = expect_refuse(
-        evaluate(&parse_decl(&relation_decl(Some("superset-of"))), &table(), &b),
+        evaluate(&parse_decl(&relation_decl(Some("superset-of"))), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())),
         "incomplete extraction",
     );
     assert_eq!(r.invariant_id, "inv-6");
@@ -704,7 +707,7 @@ fn relation_unique_duplicates_refuse() {
         }
     }
     let r = expect_refuse(
-        evaluate(&parse_decl(&relation_decl(Some("unique"))), &table(), &b),
+        evaluate(&parse_decl(&relation_decl(Some("unique"))), &table(), &b, b.get("reference-time").and_then(|v| v.as_str())),
         "duplicate extracted entries",
     );
     assert_eq!(r.predicate_class, PredicateClass::Consistency);
@@ -749,7 +752,7 @@ fn non_empty_set_without_field_refuses_at_dispatch() {
         &locked("{:machine :M-gate :state :green :predicate :non-empty-set}"),
     ));
     let r = expect_refuse(
-        evaluate(&d, &table(), &read(&good_bundle()).unwrap()),
+        evaluate(&d, &table(), &read(&good_bundle()).unwrap(), read(&good_bundle()).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())),
         "missing :field",
     );
     assert_eq!(r.predicate_class, PredicateClass::Presence);
@@ -762,7 +765,7 @@ fn verification_without_not_refuses_at_dispatch() {
         &locked("{:machine :M-restore :state :previous-release-known :predicate :verification :field :drill-evidence}"),
     ));
     let r = expect_refuse(
-        evaluate(&d, &table(), &read(&good_bundle()).unwrap()),
+        evaluate(&d, &table(), &read(&good_bundle()).unwrap(), read(&good_bundle()).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())),
         "missing :not",
     );
     assert_eq!(r.predicate_class, PredicateClass::Presence);
@@ -775,7 +778,7 @@ fn freshness_without_stale_after_refuses_at_dispatch() {
         &locked("{:machine :M-restore :state :previous-release-known :predicate :freshness :extracted :credential-liveness}"),
     ));
     let r = expect_refuse(
-        evaluate(&d, &table(), &read(&good_bundle()).unwrap()),
+        evaluate(&d, &table(), &read(&good_bundle()).unwrap(), read(&good_bundle()).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())),
         "missing :stale-after",
     );
     assert_eq!(r.predicate_class, PredicateClass::Presence);
@@ -788,7 +791,7 @@ fn enforcement_without_extracted_target_refuses_at_dispatch() {
         &locked("{:machine :M-flip :state :base-verified :predicate :enforcement :propagation :flip-mechanism}"),
     ));
     let r = expect_refuse(
-        evaluate(&d, &table(), &read(&good_bundle()).unwrap()),
+        evaluate(&d, &table(), &read(&good_bundle()).unwrap(), read(&good_bundle()).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())),
         "missing :extracted",
     );
     assert_eq!(r.predicate_class, PredicateClass::Presence);
@@ -948,7 +951,7 @@ fn canonical_table_install_gate_refuses_inv16_at_dispatch() {
     );
     validate_declaration(&d, &t)
         .expect("the constraint block is an invariant-level rule — schema passes");
-    let r = expect_refuse(evaluate(&d, &t, &read(&good_bundle()).unwrap()), "canonical M-install gate");
+    let r = expect_refuse(evaluate(&d, &t, &read(&good_bundle()).unwrap(), read(&good_bundle()).ok().as_ref().and_then(|v| v.get("reference-time")).and_then(|t| t.as_str())), "canonical M-install gate");
     assert_eq!(r.invariant_id, "inv-16");
 }
 

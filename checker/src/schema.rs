@@ -208,6 +208,13 @@ pub struct MachineTable {
     /// Operation-keyed required checks: canonical seed + input-table
     /// additions (add-only — the canonical entries cannot be dropped).
     pub required_checks: std::collections::BTreeMap<String, Vec<RequiredCheck>>,
+    /// dl0.1: the default bundle-age limit (raw ISO-8601 duration string).
+    /// Where declared, a stale bundle refuses and every dated entry must
+    /// carry its `:observed-at`. Adopter tables may declare it LARGER than
+    /// the canonical limit, never smaller (same add-only shape as required
+    /// checks). The canonical table does not declare one yet — adoption
+    /// sequencing rides dl0.26/dl0.27.
+    pub max_bundle_age: Option<String>,
 }
 
 /// Keys a machine-table entry may carry. `:passing`/`:reason-ok-by-op` are
@@ -271,7 +278,7 @@ fn parse_required_checks(
 
 /// Validate the machine table's own shape.
 pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
-    closed_keys(v, &["machines", "invariants", "required-checks"], "machine table")?;
+    closed_keys(v, &["machines", "invariants", "required-checks", "max-bundle-age"], "machine table")?;
     if let Some(invariants) = v.get("invariants").and_then(|i| i.as_vector()) {
         for entry in invariants {
             closed_keys(entry, &["id", "predicate", "name"], "table :invariants entry")?;
@@ -486,6 +493,38 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             table.required_checks.entry(op).or_default().extend(list);
         }
     }
+    // dl0.1: the bundle-age limit. A duration string (ISO-8601, validated
+    // here); the canonical limit cannot be relaxed downward by an input
+    // table — an adopter may give itself MORE slack, never less (same
+    // add-only shape as the required checks).
+    table.max_bundle_age = match v.get("max-bundle-age") {
+        Some(limit_v) => {
+            let Some(limit_s) = limit_v.as_str() else {
+                return Err(Refusal::presence(limit_v, format!(
+                    "machine table: :max-bundle-age must be an ISO-8601 duration string (e.g. \"PT1H\")"
+                )));
+            };
+            if parse_duration(limit_s).is_none() {
+                return Err(Refusal::presence(limit_v, format!(
+                    "machine table: :max-bundle-age {:?} is not an ISO-8601 duration",
+                    limit_s
+                )));
+            }
+            if let Some(canonical_limit) = canonical.get("max-bundle-age").and_then(|c| c.as_str()) {
+                let (input_secs, canon_secs) = (parse_duration(limit_s), parse_duration(canonical_limit));
+                if let (Some(i), Some(c)) = (input_secs, canon_secs) {
+                    if i < c {
+                        return Err(Refusal::presence(limit_v, format!(
+                            "machine table: :max-bundle-age {:?} is below the canonical limit {:?} — an adopter table may relax the limit upward only (dl0.1)",
+                            limit_s, canonical_limit
+                        )));
+                    }
+                }
+            }
+            Some(limit_s.to_string())
+        }
+        None => canonical.get("max-bundle-age").and_then(|c| c.as_str()).map(|s| s.to_string()),
+    };
     Ok(table)
 }
 

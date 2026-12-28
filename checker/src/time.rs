@@ -126,6 +126,11 @@ pub fn parse_timestamp(s: &str) -> Option<i64> {
             if oh > 23 || om > 59 {
                 return None;
             }
+            // dl0.15: a timestamp is the WHOLE string — "…+00:00junk" is not
+            // an RFC3339 timestamp, it is trailing text after an offset.
+            if rest.len() != 6 {
+                return None;
+            }
             sign * (oh * 3600 + om * 60)
         }
     };

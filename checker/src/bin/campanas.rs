@@ -31,7 +31,7 @@ use campanas_checker::schema::{validate_declaration, validate_table, PredicateCl
 use campanas_checker::value::Span;
 use campanas_checker::verdict::{read_refusal, schema_refusal, Input, Origin, RefusalVerdict, Verdict};
 
-const USAGE: &str = "usage: campanas check [--table <path>] --declaration <path> [--extraction <path>]";
+const USAGE: &str = "usage: campanas check [--table <path>] --declaration <path> [--extraction <path>] [--reference-time <RFC3339>]";
 
 /// The three input paths the CLI opened — the filename half of every
 /// `<file>:<line>` origin on stderr.
@@ -86,6 +86,10 @@ fn run() -> i32 {
     let mut table_path: Option<String> = None;
     let mut declaration_path: Option<String> = None;
     let mut extraction_path: Option<String> = None;
+    // dl0.1: the caller's reference moment — the ONLY time input the
+    // checker uses. Pure: the checker never reads a clock; age derives
+    // from this declared input minus the bundle's :observed-at values.
+    let mut reference_time: Option<String> = None;
     let mut i = 2;
     while i < argv.len() {
         let flag = argv[i].as_str();
@@ -96,6 +100,7 @@ fn run() -> i32 {
             "--table" => table_path = Some(value.clone()),
             "--declaration" => declaration_path = Some(value.clone()),
             "--extraction" => extraction_path = Some(value.clone()),
+            "--reference-time" => reference_time = Some(value.clone()),
             other => return usage(Some(format!("unknown flag {}", other))),
         }
         i += 2;
@@ -152,7 +157,7 @@ fn run() -> i32 {
         Err(e) => return emit_refuse(&read_refusal(e.to_string(), read_origin(Input::Extraction, &e)), &paths),
     };
 
-    emit(&evaluate(&declaration, &table, &bundle), &paths)
+    emit(&evaluate(&declaration, &table, &bundle, reference_time.as_deref()), &paths)
 }
 
 /// The liveness refusal: invariant "liveness", no single machine (the

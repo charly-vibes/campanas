@@ -61,7 +61,7 @@ fn apply(target: &mut Value, path: &[Value], new: &Value) {
 }
 
 /// Same order as the CLI: table, declaration, then evaluation.
-fn check(table: &Value, declaration: &Value, bundle: &Value) -> Verdict {
+fn check(table: &Value, declaration: &Value, bundle: &Value, reference_time: Option<&str>) -> Verdict {
     let table = match validate_table(table) {
         Ok(t) => t,
         Err(r) => return Verdict::Refuse(schema_refusal(r.detail, r.predicate, None)),
@@ -69,7 +69,7 @@ fn check(table: &Value, declaration: &Value, bundle: &Value) -> Verdict {
     if let Err(r) = validate_declaration(declaration, &table) {
         return Verdict::Refuse(schema_refusal(r.detail, r.predicate, None));
     }
-    evaluate(declaration, &table, bundle)
+    evaluate(declaration, &table, bundle, reference_time)
 }
 
 /// `None` when the verdict is right, otherwise what is wrong with it.
@@ -116,6 +116,13 @@ fn verdict_cases_match_or_are_marked_gaps() {
             .get(keyword(case, "base").expect(":base"))
             .unwrap_or_else(|| panic!("{id}: unknown :base"));
         let mut input = base.clone();
+        // dl0.1: the corpus exercises the bundle-age rule before the
+        // canonical table opts in (task 2.7 — adopters flip via their own
+        // sequencing), so the runner adds :max-bundle-age PT1H to the
+        // canonical table for every case. All base-bundle entries are
+        // within ten minutes of the bases' :caller-time.
+        let mut table = table.clone();
+        apply(&mut table, &[Value::k("max-bundle-age")], &Value::Str("PT1H".into()));
         apply(&mut input, &[Value::k("table")], &table);
         for change in case.get("change").and_then(Value::as_vector).expect(":change") {
             let [path, value] = change.as_vector().expect("a change is a vector") else {
@@ -129,7 +136,14 @@ fn verdict_cases_match_or_are_marked_gaps() {
         }
 
         let part = |key| input.get(key).expect("table, declaration and bundle");
-        let found = problem(case, &check(part("table"), part("declaration"), part("bundle")));
+        // The caller's reference moment: the case's own :at (the woken
+        // time cases carry one) or the base's :caller-time. A bundle's own
+        // :reference-time is never authoritative (dl0.1).
+        let caller_time = case
+            .get("at")
+            .and_then(|v| v.as_str())
+            .or_else(|| input.get("caller-time").and_then(|v| v.as_str()));
+        let found = problem(case, &check(part("table"), part("declaration"), part("bundle"), caller_time));
         let gap = case.get("gap") == Some(&Value::Bool(true));
         if let Some(p) = &found {
             match p.as_str() {

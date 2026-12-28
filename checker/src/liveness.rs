@@ -293,11 +293,16 @@ pub fn run_case(
     declaration: &Value,
     bundle: &Value,
 ) -> CaseResult {
+    // The suite's caller time is the fixture's declared reference moment —
+    // fixtures predate the invocation input; production passes it via
+    // `--reference-time` (dl0.1). The checker itself never reads the
+    // bundle's :reference-time.
+    let caller_time = bundle.get("reference-time").and_then(|v| v.as_str());
     let outcome = match validate_table(table) {
         Err(e) => Outcome::Refused { stage: "table-schema", detail: e.detail },
         Ok(t) => match validate_declaration(declaration, &t) {
             Err(e) => Outcome::Refused { stage: "declaration-schema", detail: e.detail },
-            Ok(()) => match check_comparisons(declaration, &t, bundle) {
+            Ok(()) => match check_comparisons(declaration, &t, bundle, caller_time) {
                 Ok(()) => Outcome::Proceed,
                 Err(e) => Outcome::Refused { stage: "comparison", detail: e.detail },
             },

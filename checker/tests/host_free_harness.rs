@@ -190,6 +190,11 @@ fn check_args(table: &str, decl: &str, bundle: &str) -> Vec<String> {
         decl.into(),
         "--extraction".into(),
         bundle.into(),
+        // dl0.1: the harness caller time — the fixtures' declared reference
+        // moment (2026-12-03T12:00:00Z); production derives it from its own
+        // clock at call time, outside the checker's purity boundary.
+        "--reference-time".into(),
+        "2026-12-03T12:00:00Z".into(),
     ]
 }
 

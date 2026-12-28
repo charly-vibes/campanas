@@ -24,13 +24,17 @@
 ;;            marks, or a :needs wake-up changing the denominators.
 
 {:baseline {:date "2026-12-28" :commit "56e0b5d66c"
-            :false-proceeds 8 :should-refuse 57
-            :leaks 2
-            :false-refusals 1 :should-proceed 16
-            :pending 3}
+            :false-proceeds 0 :should-refuse 59
+            :leaks 0
+            :false-refusals 0 :should-proceed 17
+            :pending 0}
  :bases
  {:deploy
-  {:declaration
+  ;; :caller-time — the runner passes it as the invocation's
+  ;; :reference-time (dl0.1: a bundle must not vouch for its own age; the
+  ;; bundle's own :reference-time key is inert data since the migration).
+  {:caller-time "2026-12-03T12:00:00Z"
+   :declaration
    {:operation {:kind :deploy :risk-class :high}
     :fields
     {:gate-set         {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
@@ -82,7 +86,8 @@
     :machines
     {:M-gate {:state :green :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}
      :M-flip {:state :never-live :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}}
-    :reference-time "2026-12-03T12:00:00Z"}}
+    :reference-time "2026-12-03T12:00:00Z"}
+   :caller-time "2026-12-03T12:00:00Z"}
 
   :rollback
   {:declaration
@@ -106,7 +111,8 @@
     :machines
     {:M-restore {:state :previous-release-known :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}
      :M-verify  {:state :pass :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}}
-    :reference-time "2026-12-03T12:00:00Z"}}}
+    :reference-time "2026-12-03T12:00:00Z"}
+   :caller-time "2026-12-03T12:00:00Z"}}
 
  :cases
  [;; --- bases: nothing below means anything unless these proceed ------------
@@ -226,7 +232,7 @@
    :why "dl0.7 and dl0.8 disagree here: a default cannot stand in for a restore drill"}
 
   ;; --- 4 time: evidence is dated, not from the future, and recent ----------
-  {:id "time/observed-in-future" :ticket "dl0.10" :base :deploy :expect :refuse :gap true
+  {:id "time/observed-in-future" :ticket "dl0.10" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :credential :observed-at] "2099-01-01T00:00:00Z"]]
    :why "evidence cannot come from after the reference time"}
   {:id "time/observed-at-reference" :ticket "dl0.10" :base :deploy :expect :proceed
@@ -238,23 +244,23 @@
   {:id "time/window-exceeded" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T10:59:59Z"]]
    :why "one second past the window is stale"}
-  {:id "time/state-in-future" :ticket "campanas-w13" :base :deploy :expect :refuse :gap true
+  {:id "time/state-in-future" :ticket "campanas-w13" :base :deploy :expect :refuse
    :change [[[:bundle :machines :M-gate :observed-at] "2099-01-01T00:00:00Z"]]
    :why "machine states follow the same clock rules as extracted fields"}
-  {:id "time/state-undated" :ticket "campanas-t6q" :base :deploy :expect :refuse :gap true
+  {:id "time/state-undated" :ticket "campanas-t6q" :base :deploy :expect :refuse
    :change [[[:bundle :machines :M-gate :observed-at] :case/remove]]
    :why "a green gate with no date could be from any release"}
-  {:id "time/trailing-text" :ticket "dl0.15" :base :deploy :expect :refuse :gap true
+  {:id "time/trailing-text" :ticket "dl0.15" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T11:50:00+00:00junk"]]
    :why "a timestamp is the whole string"}
-  {:id "time/old-bundle" :ticket "dl0.1" :base :deploy :expect :refuse :needs :caller-time
+  {:id "time/old-bundle" :ticket "dl0.1" :base :deploy :expect :refuse
    :at "2026-12-22T12:00:00Z" :change []
    :why "a bundle must not vouch for its own age"}
-  {:id "time/old-gate-in-new-bundle" :ticket "dl0.1" :base :deploy :expect :refuse :needs :caller-time
+  {:id "time/old-gate-in-new-bundle" :ticket "dl0.1" :base :deploy :expect :refuse
    :at "2026-12-03T12:05:00Z"
    :change [[[:bundle :machines :M-gate :observed-at] "1999-01-01T00:00:00Z"]]
    :why "age is checked per entry, or one fresh read hides an old gate"}
-  {:id "time/recent-bundle" :ticket "dl0.1" :base :deploy :expect :proceed :needs :caller-time
+  {:id "time/recent-bundle" :ticket "dl0.1" :base :deploy :expect :proceed
    :at "2026-12-03T12:05:00Z" :change []
    :why "a five-minute-old bundle is fine"}
 
@@ -378,32 +384,32 @@
    :why "vandelay's runbook check has this shape and must keep working"}
 
   ;; --- 8 secrets: found everywhere, printed nowhere ------------------------
-  {:id "secret/attempt-id-echoed" :ticket "dl0.17" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+  {:id "secret/attempt-id-echoed" :ticket "dl0.17" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE"
    :change [[[:declaration :fields :attempt-id :value] "ghp_FAKEFAKE"]]
    :why "refused, but the record prints it"}
-  {:id "secret/mismatch-echoed" :ticket "dl0.17" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+  {:id "secret/mismatch-echoed" :ticket "dl0.17" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE"
    :change [[[:declaration :fields :install-digest :value] "ghp_FAKEFAKE"]]
    :why "refused, but the mismatch line prints it"}
-  {:id "secret/in-operation" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2" :gap true
+  {:id "secret/in-operation" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2"
    :change [[[:declaration :operation :flip-tool] "password=hunter2"]
             [[:declaration :fields :flip-tool-pin]
              {:epistemic-class :declarable :evidence-state :declared
               :value {:tool "release-flip" :version "1.2.0" :digest "sha256:t1"}}]]
    :why "the operation is copied into the record, so it is scanned"}
-  {:id "secret/in-default" :ticket "dl0.18" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+  {:id "secret/in-default" :ticket "dl0.18" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE"
    :change [[[:declaration :fields :z]
              {:epistemic-class :declarable :evidence-state :unknown
               :default {:value "ghp_FAKEFAKE"
                         :justification {:deterministic true :documented true :reproducible true
                                         :non-destructive true :environment-independent true :risk-safe true}}}]]
    :why "a default is a value"}
-  {:id "secret/string-key" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2" :gap true
+  {:id "secret/string-key" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2"
    :change [[[:declaration :fields :z] {:epistemic-class :declarable :evidence-state :declared :value {"password" "hunter2"}}]]
    :why "a string key names a secret as well as a keyword does"}
-  {:id "secret/in-source" :ticket "campanas-lbm" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+  {:id "secret/in-source" :ticket "campanas-lbm" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE"
    :change [[[:bundle :extracted :healthz :source] "curl -H 'Authorization: token ghp_FAKEFAKE' https://app.invalid"]]
    :why "extraction commands often carry credentials"}
-  {:id "secret/region-name" :ticket "dl0.19" :base :deploy :expect :proceed :gap true
+  {:id "secret/region-name" :ticket "dl0.19" :base :deploy :expect :proceed
    :change [[[:declaration :fields :z] {:epistemic-class :declarable :evidence-state :declared :value "slovakia-region"}]]
    :why "akia inside a word is not a key"}
   {:id "secret/aws-key-id" :ticket "dl0.19" :base :deploy :expect :refuse :hide "AKIAIOSFODNN7EXAMPLE"

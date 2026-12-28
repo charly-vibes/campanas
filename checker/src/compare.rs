@@ -124,7 +124,10 @@
 use crate::schema::{MachineTable, PredicateClass, Refusal};
 use crate::time::{parse_duration, parse_timestamp};
 use crate::value::{Sym, Value, ValueKind};
-use crate::verdict::{record_event, EvidenceState, Input, Origin, RefusalVerdict, Verdict};
+use crate::verdict::{
+    name_shaped, payload_shaped, record_event, redact, EvidenceState, Input, Origin,
+    RefusalVerdict, Verdict,
+};
 
 /// Origin rule (campanas-7se): a compare refusal's origin names the
 /// DECLARED side's value — a contradiction is the world diverging from the
@@ -137,9 +140,14 @@ use crate::verdict::{record_event, EvidenceState, Input, Origin, RefusalVerdict,
 /// Full check: structural barrier rules, then every precondition in
 /// declared order. `Proceed` carries the attempt's record event (inv-8
 /// records green attempts too); `Refuse` names the first unmet machine.
-pub fn evaluate(declaration: &Value, table: &MachineTable, bundle: &Value) -> Verdict {
+pub fn evaluate(
+    declaration: &Value,
+    table: &MachineTable,
+    bundle: &Value,
+    reference_time: Option<&str>,
+) -> Verdict {
     let record = record_event(declaration);
-    match check_all(declaration, table, bundle, &record) {
+    match check_all(declaration, table, bundle, reference_time, &record) {
         Ok(()) => Verdict::Proceed { record_event: record },
         Err(r) => Verdict::Refuse(*r),
     }
@@ -151,8 +159,9 @@ pub fn check_comparisons(
     declaration: &Value,
     table: &MachineTable,
     bundle: &Value,
+    reference_time: Option<&str>,
 ) -> Result<(), Refusal> {
-    match evaluate(declaration, table, bundle) {
+    match evaluate(declaration, table, bundle, reference_time) {
         Verdict::Proceed { .. } => Ok(()),
         Verdict::Refuse(r) => Err(Refusal {
             predicate: r.predicate_class,
@@ -166,6 +175,7 @@ fn check_all(
     declaration: &Value,
     table: &MachineTable,
     bundle: &Value,
+    reference_time: Option<&str>,
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
     // Closed bundle shape (campanas-cse): unknown keys on the bundle or its
@@ -207,6 +217,12 @@ fn check_all(
     // here: a :low declaration skips the set entirely.
     check_required_checks(declaration, table, kind.as_str(), risk.as_str(), origin_declared(declaration), record)?;
 
+    // Time rules (dl0.1/dl0.10): future-dated evidence refuses
+    // unconditionally; bundle age and undated surfaces refuse where the
+    // table declares :max-bundle-age. Runs before barrier evaluation —
+    // an old bundle must not get as far as looking green.
+    check_time_inputs(reference_time, table, bundle, record)?;
+
     for (barrier_name, barrier) in barriers {
         let barrier_name = sym_name(barrier_name);
         let barrier_kind = barrier.get("kind").map(sym_name).unwrap_or_else(|| "?".into());
@@ -221,7 +237,7 @@ fn check_all(
         check_join_shapes(barrier_kind.as_str(), &barrier_name, pre, origin_declared(barrier), record)?;
 
         for (i, p) in pre.iter().enumerate() {
-            eval_precondition(declaration, bundle, table, barrier_kind.as_str(), kind.as_str(), risk.as_str(), &barrier_name, i, p, record)?;
+            eval_precondition(declaration, bundle, table, barrier_kind.as_str(), kind.as_str(), risk.as_str(), reference_time, &barrier_name, i, p, record)?;
         }
     }
 
@@ -459,6 +475,7 @@ fn eval_precondition(
     barrier_kind: &str,
     op_kind: &str,
     risk_class: &str,
+    reference_time: Option<&str>,
     barrier: &str,
     i: usize,
     p: &Value,
@@ -512,7 +529,7 @@ fn eval_precondition(
         "non-empty-set" => eval_non_empty_set(declaration, &machine_name, barrier, i, p, record),
         "consistency" => eval_consistency(declaration, bundle, &machine_name, barrier, i, p, record),
         "feasibility" => eval_feasibility(bundle, &machine_name, barrier, i, p, record),
-        "freshness" => eval_freshness(bundle, &machine_name, barrier, i, p, record),
+        "freshness" => eval_freshness(bundle, &machine_name, barrier, i, p, reference_time, record),
         "enforcement" => eval_enforcement(declaration, bundle, &machine_name, barrier, i, p, record),
         "verification" => eval_verification(declaration, bundle, barrier_kind, &machine_name, barrier, i, p, op_kind, risk_class, record),
         "authorization" => eval_authorization(declaration, &machine_name, barrier, i, p, record),
@@ -972,32 +989,75 @@ fn eval_constraints(
     Ok(())
 }
 
-/// inv-15 (R2, P3): the payload scan — every declared field value and every
-/// extracted surface value (artifact and record capture alike) is checked
-/// for secret-shaped material. The refusal names the matched PATTERN, never
-/// the payload value: a refusal line that printed the secret would leak it
-/// into the record stream inv-15 exists to guard.
+/// The first secret-shape hit anywhere in a VALUE: string payloads use the
+/// payload patterns, keyword/symbol names and STRING MAP KEYS (dl0.18: a
+/// key naming a secret is a secret) use the name patterns. Collections
+/// recurse.
+fn secret_shaped(v: &Value) -> Option<String> {
+    match &v.kind {
+        ValueKind::Str(s) => payload_shaped(s),
+        ValueKind::Keyword(s) | ValueKind::Symbol(s) => name_shaped(&s.name),
+        ValueKind::Map(m) => m
+            .iter()
+            .find_map(|(k, val)| match &k.kind {
+                // A string key is a NAME surface; keyword keys hit the
+                // Keyword arm via secret_shaped(k) below.
+                ValueKind::Str(ks) => name_shaped(ks).or_else(|| secret_shaped(val)),
+                _ => secret_shaped(k).or_else(|| secret_shaped(val)),
+            }),
+        ValueKind::Set(s) => s.iter().find_map(secret_shaped),
+        ValueKind::Vector(items) => items.iter().find_map(secret_shaped),
+        ValueKind::Tagged { value, .. } => secret_shaped(value),
+        _ => None,
+    }
+}
+
+/// One scan surface: where the material was found (for the refusal's
+/// location) plus the value to check.
+fn scan_hit(
+    where_: &str,
+    value: &Value,
+    origin: Option<Origin>,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    if let Some(pattern) = secret_shaped(value) {
+        return Err(refuse(None,
+            "inv-15",
+            PredicateClass::Consistency,
+            EvidenceState::Declared,
+            format!(
+                "inv-15: secret-shaped material (matches {:?}) in {} — artifact and record payload is secret-free at the preflight barrier (R2)",
+                pattern, where_
+            ),
+            origin,
+            record,
+        ));
+    }
+    Ok(())
+}
+
+/// inv-15 (R2, P3): the payload scan — dl0.18 widened it to every value
+/// surface the checker sees: declared field values AND default records (a
+/// default is a value), operation values (the operation is copied into the
+/// record event), string map keys, and extracted surface values plus their
+/// `:source` commands (extraction commands often carry credentials). The
+/// refusal names the matched PATTERN and the surface, never the payload.
 fn check_secret_free(
     declaration: &Value,
     bundle: &Value,
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
+    // The operation: values and keys (it is copied into the record event).
+    if let Some(operation) = declaration.get("operation") {
+        scan_hit("the operation", operation, origin_declared(operation), record)?;
+    }
     if let Some(fields) = declaration.get("fields").and_then(|f| f.as_map()) {
         for (name, spec) in fields {
-            let Some(value) = spec.get("value") else { continue };
-            if let Some(pattern) = secret_shaped(value) {
-                return Err(refuse(None,
-                    "inv-15",
-                    PredicateClass::Consistency,
-                    EvidenceState::Declared,
-                    format!(
-                        "inv-15: secret-shaped material (matches {:?}) in declared field :{} — artifact and record payload is secret-free at the preflight barrier (R2)",
-                        pattern,
-                        sym_name(name)
-                    ),
-                    origin_declared(value),
-                    record,
-                ));
+            if let Some(value) = spec.get("value") {
+                scan_hit(&format!("declared field :{}", sym_name(name)), value, origin_declared(value), record)?;
+            }
+            if let Some(default) = spec.get("default") {
+                scan_hit(&format!("the default record of declared field :{}", sym_name(name)), default, origin_declared(default), record)?;
             }
         }
     }
@@ -1005,66 +1065,15 @@ fn check_secret_free(
     let extracted = bundle.get("extracted").unwrap_or(&nil);
     if let Some(surfaces) = extracted.as_map() {
         for (name, entry) in surfaces {
-            let Some(value) = entry.get("value") else { continue };
-            if let Some(pattern) = secret_shaped(value) {
-                return Err(refuse(None,
-                    "inv-15",
-                    PredicateClass::Consistency,
-                    EvidenceState::Extracted,
-                    format!(
-                        "inv-15: secret-shaped material (matches {:?}) in extracted surface :{} — artifact and record payload is secret-free at the preflight barrier (R2)",
-                        pattern,
-                        sym_name(name)
-                    ),
-                    origin_extracted(value),
-                    record,
-                ));
+            if let Some(value) = entry.get("value") {
+                scan_hit(&format!("extracted surface :{}", sym_name(name)), value, origin_extracted(value), record)?;
+            }
+            if let Some(source) = entry.get("source") {
+                scan_hit(&format!("the :source of extracted surface :{}", sym_name(name)), source, origin_extracted(source), record)?;
             }
         }
     }
     Ok(())
-}
-
-/// Secret-shape patterns over string payloads: credential assignments,
-/// embedded token prefixes, PEM blocks. Deliberately shallow — a shape
-/// check, not a scanner product. False positives are cheap (a refusal is a
-/// record; nothing mutated); false negatives are permanent (inv-5/inv-8:
-/// the artifact carries what it was built against and M-record is
-/// append-only). Matched case-insensitively.
-const SECRET_PAYLOAD_PATTERNS: &[&str] = &[
-    "password=", "passwd=", "pwd=", "secret=", "secret_key", "secretkey",
-    "api_key", "api-key", "apikey", "access_key", "access-key", "auth_token",
-    "bearer ", "akia", "-----begin", "ghp_", "github_pat_",
-    "xoxb-", "xoxp-", "xoxa-", "sk_live_", "sk-ant-", "sk-proj-",
-];
-
-/// Secret-shape patterns over keyword/symbol NAMES naming secret material.
-/// The credential MACHINE vocabulary (:M-credential, :credential-liveness)
-/// is deliberately absent — the machine table owns it; the scan targets
-/// payload-shape names only.
-const SECRET_NAME_PATTERNS: &[&str] = &[
-    "secret", "password", "passwd", "api_key", "api-key", "apikey",
-    "private_key", "private-key", "access_key", "access-key", "auth_token",
-];
-
-/// The first secret-shape pattern a value (recursively: collection items
-/// and payload map keys) matches, if any.
-fn secret_shaped(v: &Value) -> Option<&'static str> {
-    match &v.kind {
-        ValueKind::Str(s) => {
-            let lower = s.to_lowercase();
-            SECRET_PAYLOAD_PATTERNS.iter().find(|p| lower.contains(**p)).copied()
-        }
-        ValueKind::Keyword(s) | ValueKind::Symbol(s) => {
-            let lower = s.name.to_lowercase();
-            SECRET_NAME_PATTERNS.iter().find(|p| lower.contains(**p)).copied()
-        }
-        ValueKind::Map(m) => m.iter().find_map(|(k, val)| secret_shaped(k).or_else(|| secret_shaped(val))),
-        ValueKind::Set(s) => s.iter().find_map(secret_shaped),
-        ValueKind::Vector(items) => items.iter().find_map(secret_shaped),
-        ValueKind::Tagged { value, .. } => secret_shaped(value),
-        _ => None,
-    }
 }
 
 /// inv-5/inv-6 (Consistency): the declared field's value must relate to the
@@ -1444,6 +1453,7 @@ fn eval_freshness(
     barrier: &str,
     i: usize,
     p: &Value,
+    reference_time: Option<&str>,
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
     let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
@@ -1543,32 +1553,33 @@ fn eval_freshness(
             record,
         )
     })?;
-    let ref_s = bundle
-        .get("reference-time")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| {
-            refuse(machine_sym.clone(),
-                "schema",
-                PredicateClass::Presence,
-                EvidenceState::Unknown,
-                format!(
-                    "barrier {} precondition {}: bundle lacks :reference-time — freshness is computed from data and there is no reference moment (fail-closed)",
-                    barrier, i
-                ),
-                origin_extracted(bundle),
-                record,
-            )
-        })?;
+    // dl0.1 migration: the reference moment is the CALLER's declared input,
+    // never the bundle's own :reference-time — a bundle must not vouch for
+    // its own age. Missing input refuses (fail-closed); the checker never
+    // reads a clock.
+    let ref_s = reference_time.ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: the invocation carries no :reference-time — freshness is computed from declared inputs and there is no reference moment (fail-closed); a bundle's own :reference-time is not authoritative",
+                barrier, i
+            ),
+            origin_extracted(bundle),
+            record,
+        )
+    })?;
     let reference = parse_timestamp(ref_s).ok_or_else(|| {
         refuse(machine_sym.clone(),
             "schema",
             PredicateClass::Presence,
             EvidenceState::Unknown,
             format!(
-                "barrier {} precondition {}: :reference-time {:?} is not an RFC3339 timestamp",
+                "barrier {} precondition {}: the invocation's :reference-time {:?} is not an RFC3339 timestamp",
                 barrier, i, ref_s
             ),
-            origin_extracted(bundle),
+            origin_declared(p),
             record,
         )
     })?;
@@ -1588,6 +1599,127 @@ fn eval_freshness(
     } else {
         Ok(())
     }
+}
+
+/// Time rules over declared inputs only (dl0.1/dl0.10, no clock):
+///
+/// - future-dated evidence refuses UNCONDITIONALLY — `:observed-at` after
+///   the invocation's `:reference-time` is a contradiction in the inputs,
+///   not a negative age (separate from the limit so a too-young limit can
+///   never mask time travel);
+/// - where the table declares `:max-bundle-age`, EVERY dated entry
+///   (extracted surfaces and machine states alike — one fresh read must
+///   not hide an old gate) must be within the limit, an undated entry
+///   refuses, and a missing `:reference-time` refuses (fail-closed).
+fn check_time_inputs(
+    reference_time: Option<&str>,
+    table: &MachineTable,
+    bundle: &Value,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let reference = match reference_time {
+        Some(s) => Some(parse_timestamp(s).ok_or_else(|| {
+            refuse(None,
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "the invocation's :reference-time {:?} is not an RFC3339 timestamp (pass --reference-time with an RFC3339 UTC moment)",
+                    s
+                ),
+                None,
+                record,
+            )
+        })?),
+        None => None,
+    };
+    if table.max_bundle_age.is_some() && reference.is_none() {
+        return Err(refuse(None,
+            "inv-14",
+            PredicateClass::Freshness,
+            EvidenceState::Unknown,
+            "the table declares :max-bundle-age but the invocation carries no :reference-time — age is computed from declared inputs and there is no reference moment (fail-closed; the checker never reads a clock)".to_string(),
+            None,
+            record,
+        ));
+    }
+    let Some(reference) = reference else { return Ok(()) };
+    let limit = table.max_bundle_age.clone();
+    let limit_secs = limit.as_ref().and_then(|s| parse_duration(s));
+    let check_entry = |kind: &str, name: &str, entry: &Value| -> Result<(), Box<RefusalVerdict>> {
+        let observed_s = entry.get("observed-at").and_then(|v| v.as_str());
+        let Some(observed_s) = observed_s else {
+            return if let Some(window_s) = &limit {
+                Err(refuse(None,
+                    "inv-14",
+                    PredicateClass::Freshness,
+                    EvidenceState::Unknown,
+                    format!(
+                        "inv-14: {} :{} carries no :observed-at — the table declares :max-bundle-age {}, so every dated entry must carry its observation time (a green gate with no date could be from any release)",
+                        kind, name, window_s
+                    ),
+                    None,
+                    record,
+                ))
+            } else {
+                Ok(())
+            };
+        };
+        let observed = parse_timestamp(observed_s).ok_or_else(|| {
+            refuse(None,
+                "inv-14",
+                PredicateClass::Freshness,
+                EvidenceState::Unknown,
+                format!(
+                    "inv-14: {} :{} :observed-at {:?} is not an RFC3339 timestamp — a timestamp is the whole string",
+                    kind, name, observed_s
+                ),
+                None,
+                record,
+            )
+        })?;
+        if observed > reference {
+            return Err(refuse(None,
+                "inv-14",
+                PredicateClass::Freshness,
+                EvidenceState::Contradicted,
+                format!(
+                    "inv-14: {} :{} was observed at {} — after the invocation's :reference-time {} — evidence cannot come from after the reference time",
+                    kind, name, observed_s, reference_time.unwrap_or("?")
+                ),
+                None,
+                record,
+            ));
+        }
+        if let Some(window) = limit_secs {
+            let age = reference - observed;
+            if age > window {
+                return Err(refuse(None,
+                    "inv-14",
+                    PredicateClass::Freshness,
+                    EvidenceState::Stale,
+                    format!(
+                        "inv-14: {} :{} was observed at {}, {}s before the invocation's :reference-time — the table's :max-bundle-age ({:?}, {}s) is exceeded; a bundle this old cannot vouch for the attempt (dl0.1)",
+                        kind, name, observed_s, age, limit.as_ref().unwrap(), window
+                    ),
+                    None,
+                    record,
+                ));
+            }
+        }
+        Ok(())
+    };
+    if let Some(surfaces) = bundle.get("extracted").and_then(|e| e.as_map()) {
+        for (name, entry) in surfaces {
+            check_entry("extracted surface", &sym_name(name), entry)?;
+        }
+    }
+    if let Some(states) = bundle.get("machines").and_then(|m| m.as_map()) {
+        for (name, entry) in states {
+            check_entry("machine state", &sym_name(name), entry)?;
+        }
+    }
+    Ok(())
 }
 
 /// inv-11: the declared propagation chain must be what the bundle shows
@@ -2184,6 +2316,11 @@ fn short(v: &Value) -> String {
 }
 
 /// Refusal verdict builder: barrier-level refusals name their machine.
+///
+/// dl0.17: the detail is REDACTED here — this is the single construction
+/// chokepoint for evaluation refusals (schema/read refusals redact in
+/// verdict.rs), so a value that reached a diagnostic can never reach an
+/// emission with its secret shape intact.
 fn refuse(
     machine: Option<Sym>,
     invariant_id: &str,
@@ -2198,7 +2335,7 @@ fn refuse(
         invariant_id: invariant_id.into(),
         predicate_class,
         evidence_state,
-        detail,
+        detail: redact(&detail),
         origin,
         record_event: record.clone(),
     })

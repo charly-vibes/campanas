@@ -525,15 +525,24 @@ D1/E1/E3).
 The Direction table's distribution row is a contract, not a slogan:
 
 ```
-campanas check [--table <path>] --declaration <path> [--extraction <path>]
+campanas check [--table <path>] --declaration <path> [--extraction <path>] [--reference-time <RFC3339>]
 ```
 
-- Inputs are three EDN files; the checker reads nothing else (purity by
-  construction — no host access, no env, no clock). `--table` defaults
-  to the canonical artifact `checker/table.edn` (§Adoption pipeline).
-  `--extraction` is optional at P1: an absent bundle means every
-  extracted surface is `unknown`, which refuses via default-safety
-  (fail-closed, not a crash).
+- Inputs are three EDN files plus the caller's reference moment; the
+  checker reads nothing else (purity by construction — no host access,
+  no env, no clock). `--table` defaults to the canonical artifact
+  `checker/table.edn` (§Adoption pipeline). `--extraction` is optional
+  at P1: an absent bundle means every extracted surface is `unknown`,
+  which refuses via default-safety (fail-closed, not a crash).
+- `--reference-time` (dl0.1) is the caller's declared "now": the ONLY
+  time input. Age derives from it minus each entry's `:observed-at` —
+  a bundle must not vouch for its own age, so the bundle's own
+  `:reference-time` key is inert data. Where the table declares
+  `:max-bundle-age`, a missing `--reference-time` refuses (fail-closed)
+  and a stale bundle refuses naming the age, the limit and the surface;
+  future-dated evidence refuses unconditionally. Adopters derive the
+  flag's value from their own clock at call time — outside the
+  checker's purity boundary.
 - Exit codes: 0 = proceed; 1 = refuse (including parse errors — the
   reader contract's "parse error yields a refusal verdict, not a
   panic"); 2 = usage error (bad flags, missing file — not a verdict).

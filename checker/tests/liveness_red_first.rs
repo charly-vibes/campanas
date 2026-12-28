@@ -688,5 +688,5 @@ fn compare_spine_still_agrees_with_liveness_runner() {
     // view: the liveness runner must not diverge from the checker core.
     let (_, _, _, table, decl, bundle) = authored_cases().remove(7); // locked-flip-proceeds
     let t = validate_table(&table).expect("table validates");
-    check_comparisons(&decl, &t, &bundle).expect("locked flip proceeds through the core view");
+    check_comparisons(&decl, &t, &bundle, bundle.get("reference-time").and_then(|v| v.as_str())).expect("locked flip proceeds through the core view");
 }
