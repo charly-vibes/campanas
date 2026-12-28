@@ -34,8 +34,13 @@ DECLARED_VANDELAY_FLIP_SHA := "5db34e1da508ee8adfa4a088edae382c92319f629ddeff95b
 DECLARED_BOGART_PIPELINE_TREE_SHA := "d319e2812614c6f8684d70767f4ad400c82ace76b8b09c5e19a19173f415a51f"
 # Adopter tables + declarations mirrored in checker/tests/fixtures/adoption
 # (campanas-dl0.3). Bundles are left out: every extraction changes them.
-DECLARED_VANDELAY_ADOPTION_SHA := "12d2e3ed5831317c239a294737fb1cb65691f9354fce06031693ce3d63ae152c"
-DECLARED_BOGART_ADOPTION_SHA := "3037f998200191ccbb710cf5ce6f3f816cb8e5659c0b25162c85b32300e2bc15"
+# dl0.26/dl0.27/dl0.30 re-pin: the adopters migrated to HEAD's checker
+# (:passing subsets, canonical flags, M-gate gate probe on vandelay,
+# principal/expect on both declarations) — the synthetic mirrors were
+# re-read against the real files and already modeled the migrated shape
+# (they seeded it); only the digests move.
+DECLARED_VANDELAY_ADOPTION_SHA := "356c8faa6ed58cdc3e8e6a25d9a93cbe9c76884b17ba29ed986d71807a283905"
+DECLARED_BOGART_ADOPTION_SHA := "79370b48b4eccff4b94ec383cbfe745078c0f3dde089a3356689a52f927f4e95"
 VANDELAY_ADOPTION := "campanas/table.edn campanas/deploy.edn campanas/first-deploy.edn campanas/runbook.edn"
 BOGART_ADOPTION := "deploy/campanas/table.edn deploy/campanas/declaration.edn"
 
