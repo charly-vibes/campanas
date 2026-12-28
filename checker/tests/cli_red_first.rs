@@ -251,3 +251,42 @@ fn bare_invocation_is_usage_error_exit_2() {
     assert_eq!(code, 2, "no subcommand is a usage error");
     assert!(stdout.is_empty());
 }
+
+/// A cyclic barrier-order in the declaration refuses with the "liveness"
+/// invariant and the cycle path named — before any evidence is touched
+/// (campanas-l3s; the cycle check wired into bin/campanas.rs).
+#[test]
+fn cyclic_barrier_order_refuses_with_named_cycle() {
+    let dir = tmpdir("cyclic-barrier-order");
+    let table = write(
+        &dir,
+        "t.edn",
+        "{:machines {
+  :M-a {:kind :admission :outcomes #{:ok :bad} :passing [:ok]}
+  :M-b {:kind :admission :outcomes #{:ok :bad} :passing [:ok]}}}",
+    );
+    let decl = write(
+        &dir,
+        "d.edn",
+        "{:operation {:kind :deploy :risk-class :low}
+  :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:t}}
+           :attempt-id {:epistemic-class :decided :evidence-state :declared :value \"a-1\"}}
+  :barriers {:flip {:kind :locked
+                    :preconditions [{:machine :M-a :state :ok :predicate :non-empty-set :field :gate-set}
+                                    {:machine :M-b :state :ok :predicate :presence :field :attempt-id}]}
+             :restore {:kind :locked
+                       :preconditions [{:machine :M-b :state :ok :predicate :presence :field :attempt-id}
+                                       {:machine :M-a :state :ok :predicate :non-empty-set :field :gate-set}]}}}",
+    );
+    let (code, stdout, stderr) = run(&[
+        "check",
+        "--table",
+        table.to_str().unwrap(),
+        "--declaration",
+        decl.to_str().unwrap(),
+    ]);
+    assert_eq!(code, 1, "a cyclic barrier-order is a refusal, exit 1");
+    assert!(stdout.contains(":invariant-id \"liveness\""), "stdout: {stdout}");
+    assert!(stderr.contains(":M-a -> :M-b -> :M-a"), "cycle path named: {stderr}");
+    let _ = fs::remove_dir_all(&dir);
+}

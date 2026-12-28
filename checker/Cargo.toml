@@ -3,7 +3,7 @@ name = "campanas-checker"
 version.workspace = true
 edition = "2021"
 description = "campanas admission-safety checker — pure validator of deployment declarations against the machine table (design: docs/design/machine-table-barrier-dsl.md)"
-license = "MIT"
+license = "Apache-2.0"
 
 [lib]
 path = "src/lib.rs"

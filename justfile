@@ -114,7 +114,7 @@ ci:
 # --- gate members (each exactly one check; lefthook stages call these too) ---
 
 test:
-    cargo test --manifest-path checker/Cargo.toml
+    cargo test
 
 lint:
     ah lint

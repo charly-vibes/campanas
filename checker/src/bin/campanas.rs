@@ -25,10 +25,11 @@
 //!   adoption.
 
 use campanas_checker::compare::evaluate;
+use campanas_checker::liveness::{barrier_order_cycles, BarrierCycle};
 use campanas_checker::read::{read, ReadError};
-use campanas_checker::schema::{validate_declaration, validate_table};
+use campanas_checker::schema::{validate_declaration, validate_table, PredicateClass};
 use campanas_checker::value::Span;
-use campanas_checker::verdict::{read_refusal, schema_refusal, Input, Origin, Verdict};
+use campanas_checker::verdict::{read_refusal, schema_refusal, Input, Origin, RefusalVerdict, Verdict};
 
 const USAGE: &str = "usage: campanas check [--table <path>] --declaration <path> [--extraction <path>]";
 
@@ -137,12 +138,53 @@ fn run() -> i32 {
     if let Err(r) = validate_declaration(&declaration, &table) {
         return emit_refuse(&schema_refusal(r.detail, r.predicate, schema_origin(Input::Declaration, r.origin)), &paths);
     }
+    // Barrier-order acyclicity (campanas-l3s): the declared-order graph
+    // lives in the declaration's :barriers (tables are closed-shape since
+    // the acceptance-rules apply — they cannot carry :barriers). A cycle is
+    // a circular wait — the barrier can never observe every precondition in
+    // the order it demands — so it refuses BEFORE any evidence is touched.
+    let cycles = barrier_order_cycles(&declaration);
+    if !cycles.is_empty() {
+        return emit_refuse(&liveness_refusal(&cycles), &paths);
+    }
     let bundle = match read(&bundle_text) {
         Ok(v) => v,
         Err(e) => return emit_refuse(&read_refusal(e.to_string(), read_origin(Input::Extraction, &e)), &paths),
     };
 
     emit(&evaluate(&declaration, &table, &bundle), &paths)
+}
+
+/// The liveness refusal: invariant "liveness", no single machine (the
+/// circular wait spans them), the cycle path named machine by machine with
+/// the barriers that declared its edges (campanas-l3s).
+fn liveness_refusal(cycles: &[BarrierCycle]) -> RefusalVerdict {
+    let path: Vec<String> = cycles[0]
+        .machines
+        .iter()
+        .map(|m| format!(":{}", m.name))
+        .collect();
+    let barriers: Vec<String> = cycles[0]
+        .edges
+        .iter()
+        .map(|e| format!(":{}", e.barrier.name))
+        .collect();
+    campanas_checker::verdict::RefusalVerdict {
+        first_unmet_machine: None,
+        invariant_id: "liveness".into(),
+        predicate_class: PredicateClass::Presence,
+        evidence_state: campanas_checker::verdict::EvidenceState::Unknown,
+        detail: format!(
+            "declaration declares a barrier-order cycle: {} (edges declared by {}) — the circular wait can never observe every precondition in the order it demands (inv: liveness)",
+            path.join(" -> "),
+            barriers.join(", ")
+        ),
+        origin: None,
+        record_event: campanas_checker::value::map(vec![
+            (campanas_checker::value::Value::k("attempt"), campanas_checker::value::Value::Nil()),
+            (campanas_checker::value::Value::k("operation"), campanas_checker::value::Value::Nil()),
+        ]),
+    }
 }
 
 fn or_usage<T>(f: impl FnOnce() -> Result<T, String>) -> T {

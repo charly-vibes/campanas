@@ -2,21 +2,26 @@
 
 ## ADDED Requirements
 
-### Requirement: The CLI refuses a cyclic machine table
+### Requirement: The CLI refuses a cyclic barrier order
 
-`campanas check` SHALL evaluate barrier-order acyclicity on the machine table
-before barrier evaluation; a table whose barrier order contains a cycle refuses
-with the cycle path named, and never proceeds to barrier evaluation on a cyclic
-table.
+`campanas check` SHALL evaluate barrier-order acyclicity (the declaration's
+declared-order graph over its `:barriers`) before barrier evaluation. The
+machine table cannot carry a cycle: since the acceptance-rules apply, tables
+are closed-shape and refuse an unknown `:barriers` key outright — the cycle
+source is the declaration. A cyclic declaration refuses with the cycle path
+named and never proceeds to barrier evaluation.
 
-#### Scenario: cyclic table refuses at the CLI
+#### Scenario: cyclic declaration refuses at the CLI
 
-- **WHEN** a check runs against a table whose barrier order contains a cycle
-- **THEN** the CLI exits with the refusal verdict naming the cycle path
+- **WHEN** a check runs against a declaration whose barrier order contains a
+  cycle (a barrier's later precondition gated by a machine an earlier
+  precondition already ordered downstream, around the cycle)
+- **THEN** the CLI exits with the refusal verdict carrying invariant
+  `"liveness"` and the cycle path named (`:M-a -> :M-b -> :M-a`)
 
-#### Scenario: acyclic adoption tables still pass
+#### Scenario: acyclic adoption declarations still pass
 
-- **WHEN** a check runs against the pinned adoption tables (bogart, vandelay
-  mirrors), which are acyclic
+- **WHEN** a check runs against the pinned adoption declarations (bogart,
+  vandelay mirrors), which are acyclic
 - **THEN** the cycle evaluation passes silently and the check proceeds to
   barrier evaluation

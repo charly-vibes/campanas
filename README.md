@@ -19,6 +19,36 @@ gates, config, publish, install, flip, verify, record, restore, docs) —
 synchronizing at declared barriers where every precondition is observable;
 refusal before any mutation; one append-only record per attempt.
 
+## Running the checker
+
+Build: `cargo build --release -p campanas-checker` (binary at
+`target/release/campanas`).
+
+```sh
+campanas check --table <table.edn> --declaration <decl.edn> [--extraction <bundle.edn>]
+```
+
+Three inputs: the **machine table** (machines + required checks — the
+canonical one ships as `checker/table.edn`), the **declaration** (the
+operation, its risk class, and the barriers it promises), and the
+**extraction bundle** (evidence observed on the host; absent = every
+surface unknown, which refuses fail-closed).
+
+Exit codes: `0` proceed, `1` refuse (the verdict is on stdout as EDN, one
+human-readable line on stderr), `2` usage error. A refusal always names the
+first unmet machine, the invariant, and the file:line of the offending
+value when it has a span:
+
+```
+(refuse {:first-unmet-machine :M-gate :invariant-id "inv-6" ...})
+machine M-gate: barrier flip precondition 0 — the gate ran but the declared
+propagation is not what enforces: declared string "lefthook pre-push ..."
+!= extracted string "exec-hook" (a print is not a gate) decl.edn:12
+```
+
+Refusing before any mutation is the point: a refusal is a record, not an
+error.
+
 ## Layout
 
 ```

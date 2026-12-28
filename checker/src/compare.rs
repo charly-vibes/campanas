@@ -1923,7 +1923,6 @@ fn eval_authorization(
                 record,
             ));
         }
-        let nil = Value::Nil();
         let value = match spec.get("value").or_else(|| spec.get("default").and_then(|d| d.get("value"))) {
             Some(v) => v,
             None => {
