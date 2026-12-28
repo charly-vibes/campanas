@@ -115,19 +115,19 @@
   {:id "base/rollback"  :base :rollback  :change [] :expect :proceed :why "a drilled rollback proceeds"}
 
   ;; --- 1 state: only a machine's passing states satisfy a :state clause ----
-  {:id "state/gate-red" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "state/gate-red" :ticket "campanas-dm3" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :preconditions 0 :state] :red]
             [[:bundle :machines :M-gate :state] :red]]
    :why "requiring a red gate is not a gate"}
-  {:id "state/gate-only-declared" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "state/gate-only-declared" :ticket "campanas-8ez" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :preconditions 0 :state] :declared]
             [[:bundle :machines :M-gate :state] :declared]]
    :why "a gate that was only declared has not run"}
-  {:id "state/credential-expired" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "state/credential-expired" :ticket "campanas-15w" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :preconditions 2 :state] :expired-refused]
             [[:bundle :machines :M-credential :state] :expired-refused]]
    :why "an expired credential never admits a deploy"}
-  {:id "state/verify-fail" :ticket nil :base :rollback :expect :refuse :gap true
+  {:id "state/verify-fail" :ticket "campanas-c81" :base :rollback :expect :refuse :gap true
    :change [[[:declaration :barriers :verify :preconditions 0 :state] :fail]
             [[:bundle :machines :M-verify :state] :fail]]
    :why "the check after a restore must pass, not fail"}
@@ -164,34 +164,34 @@
                {:machine :M-restore :predicate :presence :field :attempt-id}]}]
             [[:bundle] {:extracted {}}]]
    :why "no evidence at all must never proceed"}
-  {:id "evidence/drill-differs-in-bundle" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-differs-in-bundle" :ticket "campanas-1up" :base :deploy :expect :refuse :gap true
    :change [[[:bundle :extracted :drill :value] "drill-2"]]
    :why "the drill that was observed is not the one that was declared"}
-  {:id "evidence/drill-unknown-in-bundle" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-unknown-in-bundle" :ticket "campanas-mqi" :base :deploy :expect :refuse :gap true
    :change [[[:bundle :extracted :drill :evidence-state] :unknown]]
    :why "a drill nobody could observe is not verified"}
-  {:id "evidence/principal-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/principal-contradicted" :ticket "campanas-lpu" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :principal :evidence-state] :contradicted]]
    :why "a disputed identity authorizes nothing"}
-  {:id "evidence/principal-stale" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/principal-stale" :ticket "campanas-6pf" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :principal :evidence-state] :stale]]
    :why "a stale identity authorizes nothing"}
-  {:id "evidence/attempt-id-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/attempt-id-contradicted" :ticket "campanas-ehk" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :attempt-id :evidence-state] :contradicted]]
    :why ":presence needs a usable value"}
-  {:id "evidence/gate-set-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/gate-set-contradicted" :ticket "campanas-bd3" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :gate-set :evidence-state] :contradicted]]
    :why ":non-empty-set needs a usable value"}
-  {:id "evidence/gate-set-unknown" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/gate-set-unknown" :ticket "campanas-9hp" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :gate-set :evidence-state] :unknown]]
    :why "unknown evidence without a default refuses for every predicate"}
-  {:id "evidence/install-digest-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/install-digest-contradicted" :ticket "campanas-43b" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :install-digest :evidence-state] :contradicted]]
    :why ":consistency needs a usable declared side"}
-  {:id "evidence/gate-chain-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/gate-chain-contradicted" :ticket "campanas-5sy" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :gate-chain :evidence-state] :contradicted]]
    :why ":enforcement needs a usable declared side"}
-  {:id "evidence/attempt-id-nil" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "evidence/attempt-id-nil" :ticket "campanas-a9o" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :attempt-id :value] nil]]
    :why "a present field has a value"}
   {:id "evidence/attempt-id-no-value" :ticket nil :base :deploy :expect :refuse
@@ -216,7 +216,7 @@
                         :justification {:deterministic true :documented true :reproducible true
                                         :non-destructive true :environment-independent true :risk-safe true}}}]]
    :why "a fully justified default proceeds"}
-  {:id "default/drill-on-high-risk-deploy" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "default/drill-on-high-risk-deploy" :ticket "campanas-7ab" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :drill]
              {:epistemic-class :extractable :evidence-state :unknown
               :default {:value "drill-7"
@@ -238,10 +238,10 @@
   {:id "time/window-exceeded" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T10:59:59Z"]]
    :why "one second past the window is stale"}
-  {:id "time/state-in-future" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "time/state-in-future" :ticket "campanas-w13" :base :deploy :expect :refuse :gap true
    :change [[[:bundle :machines :M-gate :observed-at] "2099-01-01T00:00:00Z"]]
    :why "machine states follow the same clock rules as extracted fields"}
-  {:id "time/state-undated" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "time/state-undated" :ticket "campanas-t6q" :base :deploy :expect :refuse :gap true
    :change [[[:bundle :machines :M-gate :observed-at] :case/remove]]
    :why "a green gate with no date could be from any release"}
   {:id "time/trailing-text" :ticket "dl0.15" :base :deploy :expect :refuse :gap true
@@ -303,25 +303,25 @@
   {:id "shape/precondition-key" :ticket "dl0.14" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :preconditions 1 :stat] :carried-digest]]
    :why "a misspelled :state silently drops a check"}
-  {:id "shape/operation-key" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/operation-key" :ticket "campanas-0or" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :operation :flip-tol] :release-flip]]
    :why "a misspelled :flip-tool silently drops the tool pin"}
-  {:id "shape/declaration-key" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/declaration-key" :ticket "campanas-6fj" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :bariers] {}]]
    :why "a misspelled top-level key silently drops a section"}
-  {:id "shape/barrier-key" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/barrier-key" :ticket "campanas-gme" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :precondition] []]]
    :why "same rule for barriers"}
-  {:id "shape/field-key" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/field-key" :ticket "campanas-nth" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :fields :drill :evidense-state] :stale]]
    :why "same rule for fields"}
-  {:id "shape/table-key" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/table-key" :ticket "campanas-bmg" :base :deploy :expect :refuse :gap true
    :change [[[:table :machines :M-install :requires-constraint] true]]
    :why "a misspelled flag in the table silently drops a requirement"}
-  {:id "shape/bundle-key" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/bundle-key" :ticket "campanas-88k" :base :deploy :expect :refuse :gap true
    :change [[[:bundle :machines :M-gate :evidence-sate] :stale]]
    :why "same rule for bundle entries"}
-  {:id "shape/risk-class" :ticket nil :base :deploy :expect :refuse :gap true
+  {:id "shape/risk-class" :ticket "campanas-0l7" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :operation :risk-class] :hihg]]
    :why "a misspelled risk class must not pick a weaker rule set"}
   {:id "shape/max-wait" :ticket "dl0.11" :base :deploy :expect :refuse :gap true
@@ -357,7 +357,7 @@
   {:id "required/deploy-no-record" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :preconditions 7] :case/remove]]
    :why "a high-risk deploy checks M-record, or duplicate attempts pass"}
-  {:id "required/bootstrap-over-live" :ticket nil :base :bootstrap :expect :refuse :gap true
+  {:id "required/bootstrap-over-live" :ticket "campanas-dcc" :base :bootstrap :expect :refuse :gap true
    :change [[[:declaration :barriers :flip :preconditions 1] :case/remove]
             [[:bundle :machines :M-flip :state] :flipped]]
    :why "calling a deploy :bootstrap must not skip the deploy rules on a live system"}
@@ -400,7 +400,7 @@
   {:id "secret/string-key" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2" :gap true
    :change [[[:declaration :fields :z] {:epistemic-class :declarable :evidence-state :declared :value {"password" "hunter2"}}]]
    :why "a string key names a secret as well as a keyword does"}
-  {:id "secret/in-source" :ticket nil :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+  {:id "secret/in-source" :ticket "campanas-lbm" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
    :change [[[:bundle :extracted :healthz :source] "curl -H 'Authorization: token ghp_FAKEFAKE' https://app.invalid"]]
    :why "extraction commands often carry credentials"}
   {:id "secret/region-name" :ticket "dl0.19" :base :deploy :expect :proceed :gap true
