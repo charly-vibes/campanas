@@ -14,11 +14,21 @@
 ;;   :gap      true = the checker gets this wrong today. The runner fails if a
 ;;             gap starts passing, so the mark must be removed with the fix.
 ;;   :needs    an input the checker does not have yet; the case is not run
+;;             (a :needs case must still carry a :ticket — the enabler)
 ;;   :why      the rule in one line
 ;;
 ;; Table: checker/table.edn. Tokens are fake.
+;;
+;; :baseline  the runner-asserted measured counts at the recorded commit.
+;;            Update it only in the commit that re-measures: a fix retiring
+;;            marks, or a :needs wake-up changing the denominators.
 
-{:bases
+{:baseline {:date "2026-12-28" :commit "56e0b5d66c"
+            :false-proceeds 49 :should-refuse 57
+            :leaks 2
+            :false-refusals 3 :should-proceed 16
+            :pending 3}
+ :bases
  {:deploy
   {:declaration
    {:operation {:kind :deploy :risk-class :high}

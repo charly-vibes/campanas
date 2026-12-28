@@ -104,6 +104,10 @@ fn verdict_cases_match_or_are_marked_gaps() {
         let id = text(case, "id").expect("every case has an :id");
         assert!(ids.insert(id), "duplicate case id {id}");
         if let Some(input) = keyword(case, "needs") {
+            assert!(
+                text(case, "ticket").is_some(),
+                "{id}: :needs without a :ticket — name the enabler"
+            );
             println!("PENDING {id}: needs :{input}");
             pending += 1;
             continue;
@@ -146,5 +150,31 @@ fn verdict_cases_match_or_are_marked_gaps() {
         "\nfalse proceeds {proceeds}/{should_refuse}, leaks {leaks}/{should_refuse}, \
          false refusals {refusals}/{should_proceed}, pending {pending}"
     );
+
+    // The corpus pins its own baseline (campanas-dl0.16): the report must
+    // reproduce it exactly. A drift means cases changed — re-measure and
+    // update `:baseline` in the same commit.
+    let baseline = corpus
+        .get("baseline")
+        .unwrap_or_else(|| panic!("corpus carries :baseline"));
+    let count = |key: &str| -> i64 {
+        match baseline.get(key).map(|v| &v.kind) {
+            Some(ValueKind::Int(i)) => *i,
+            other => panic!(":baseline {key} must be an integer, got {other:?}"),
+        }
+    };
+    assert_eq!(
+        (proceeds, should_refuse, leaks, refusals, should_proceed, pending),
+        (
+            count("false-proceeds"),
+            count("should-refuse"),
+            count("leaks"),
+            count("false-refusals"),
+            count("should-proceed"),
+            count("pending")
+        ),
+        "corpus drifted from :baseline — re-measure and update :baseline in the same commit"
+    );
+
     assert!(failures.is_empty(), "{} unexpected:\n{}", failures.len(), failures.join("\n"));
 }
