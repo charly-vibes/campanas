@@ -1,0 +1,9 @@
+id = "acyclic-adoption-declarations-still-pass"
+description = "The canonical + adoption tables and declarations are acyclic — liveness suite canonical_and_adoption_tables_are_acyclic + adoption_declarations_are_acyclic."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test liveness_red_first"

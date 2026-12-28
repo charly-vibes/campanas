@@ -1,0 +1,9 @@
+id = "verification-keeps-its-broader-contract"
+description = "Verification keeps :not :stale as its failure condition, allowlists [:verified], and demands the bundle show the drill — barrier verification tests."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test barrier_red_first"

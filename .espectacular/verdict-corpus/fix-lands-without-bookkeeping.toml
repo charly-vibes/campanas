@@ -1,0 +1,9 @@
+id = "fix-lands-without-bookkeeping"
+description = "A recovered gap mark without its ticket link fails the runner bookkeeping assertions."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

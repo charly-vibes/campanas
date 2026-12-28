@@ -1,0 +1,9 @@
+id = "stale-bundle-refuses-without-opting-in"
+description = "Where the table declares :max-bundle-age, every dated entry must be within the limit — no per-declaration freshness opt-in needed (verdict_cases time/old-bundle)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

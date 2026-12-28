@@ -1,0 +1,9 @@
+id = "all-false-default-cannot-prove-a-drill"
+description = "The default-safety pair: a complete all-true default stands in only at :low risk; one false flag or a high-risk deploy refuses — barrier default-safety tests."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test barrier_red_first"

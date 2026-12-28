@@ -1,0 +1,9 @@
+id = "typo-skips-nothing"
+description = "Closed map shape at every level: an unknown key refuses naming key + path — a typo'd key can never uncheck a check (verdict_cases shape/*)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

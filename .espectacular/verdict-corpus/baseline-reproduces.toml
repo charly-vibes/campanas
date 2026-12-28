@@ -1,0 +1,9 @@
+id = "baseline-reproduces"
+description = "The corpus pins its own :baseline — the runner's measured counts must reproduce it exactly; a drift refuses the commit."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

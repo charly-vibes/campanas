@@ -1,0 +1,9 @@
+id = "evidence-from-the-future-refuses"
+description = "Observed-at after the invocation reference-time refuses unconditionally, naming both timestamps (verdict_cases time/observed-in-future, time/state-in-future)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

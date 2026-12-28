@@ -1,0 +1,9 @@
+id = "non-empty-set-ignores-evidence-state-only"
+description = "The :non-empty-set check resolves the DECLARED field — a bundle with no extracted surfaces at all is still fine for that barrier (compare_red_first::non_empty_set_ignores_extracted_surfaces)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test compare_red_first"

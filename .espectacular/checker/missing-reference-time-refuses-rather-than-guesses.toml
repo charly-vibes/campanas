@@ -1,0 +1,9 @@
+id = "missing-reference-time-refuses-rather-than-guesses"
+description = "Where the table declares :max-bundle-age, a missing invocation :reference-time refuses fail-closed — the checker never reads a clock (compare_red_first::missing_reference_time_refuses_fail_closed)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test compare_red_first"

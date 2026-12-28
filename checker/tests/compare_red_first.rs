@@ -71,6 +71,20 @@ fn bundle_text(cfg_state: &str, cfg_value: Option<&str>, gate_state: &str, gate_
     )
 }
 
+/// dl0.1: where the table declares :max-bundle-age, a missing invocation
+/// :reference-time refuses fail-closed — the checker never reads a clock.
+#[test]
+fn missing_reference_time_refuses_fail_closed() {
+    let table_text = format!("{{:max-bundle-age \"PT1H\" {}", &table_text()[1..]);
+    let t = validate_table(&read(&table_text).unwrap()).unwrap();
+    let d = read(&declaration_text("sha256:decl", "#{:test-suite}")).unwrap();
+    let b = read(&bundle_text(":matched", Some("sha256:decl"), ":green", None)).unwrap();
+    let r = check_comparisons(&d, &t, &b, None)
+        .expect_err("a declared age limit without a caller time refuses");
+    assert!(r.detail.contains("no :reference-time"), "{}", r.detail);
+    assert!(r.detail.contains("never reads a clock"), "{}", r.detail);
+}
+
 fn checked(decl: &str, bundle: &str) -> Result<(), Refusal> {
     // Suite caller time = the fixture bundle's declared reference moment
     // (dl0.1 migration: production passes --reference-time).

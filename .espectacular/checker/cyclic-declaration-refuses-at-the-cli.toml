@@ -1,0 +1,9 @@
+id = "cyclic-declaration-refuses-at-the-cli"
+description = "The CLI runs barrier_order_cycles on the declaration before any evidence: a cyclic barrier-order refuses with invariant liveness and the cycle path named (cli_red_first::cyclic_barrier_order_refuses_with_named_cycle)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test cli_red_first"

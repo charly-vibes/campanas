@@ -1,0 +1,9 @@
+id = "passing-states-still-proceed"
+description = "Only a machine's declared :passing outcomes satisfy a :state clause — the passing twins (state/credential-fresh-at-publish etc.) proceed."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

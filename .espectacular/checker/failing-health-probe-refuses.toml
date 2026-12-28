@@ -1,0 +1,9 @@
+id = "failing-health-probe-refuses"
+description = "A known read whose content fails the declared :expect refuses — the read happened and it failed (verdict_cases value/health-503)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

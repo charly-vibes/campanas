@@ -1,0 +1,9 @@
+id = "contradicted-principal-refuses-authorization"
+description = "Authorization identifiers carry the evidence allowlist: contradicted/stale identity evidence refuses before the comparison (verdict_cases evidence/principal-contradicted)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

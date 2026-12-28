@@ -1,0 +1,9 @@
+id = "freshness-stops-trusting-the-bundle"
+description = "Freshness derives from the invocation's :reference-time; the bundle's own :reference-time is inert — a bundle cannot vouch for its own age (verdict_cases time/old-bundle, time/old-gate-in-new-bundle)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

@@ -1,0 +1,9 @@
+id = "adopter-cannot-drop-a-canonical-rule"
+description = "Adoption tables carry the canonical derivation flags and :kind — validate_table refuses a dropped flag (dl0.22); adopt_red_first schema tests."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test adopt_red_first"

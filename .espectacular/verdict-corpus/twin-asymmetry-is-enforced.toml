@@ -1,0 +1,9 @@
+id = "twin-asymmetry-is-enforced"
+description = "Each refusal case's twin (same shape, one decisive value) carries the opposite expectation — the corpus enforces the pair (twin/asymmetry cases)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

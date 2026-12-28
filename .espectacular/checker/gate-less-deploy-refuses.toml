@@ -1,0 +1,9 @@
+id = "gate-less-deploy-refuses"
+description = "A high-risk deploy without a gate check refuses on the required-check set naming M-gate (verdict_cases required/deploy-no-gate family)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

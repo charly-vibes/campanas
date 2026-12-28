@@ -1,0 +1,9 @@
+id = "token-leak-closes"
+description = "Refusal details and rendered verdicts are redacted by the detection pattern set — secret-shaped material appears nowhere in an emission (verdict_cases secret/attempt-id-echoed, secret/mismatch-echoed)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

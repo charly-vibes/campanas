@@ -1,0 +1,9 @@
+id = "fix-lands-with-bookkeeping"
+description = "A case whose verdict changed and carries a :ticket closes the tracker with the runner evidence in the same change."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"

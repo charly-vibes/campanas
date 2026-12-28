@@ -1,0 +1,9 @@
+id = "dormant-time-cases-wake"
+description = "The three :needs time cases run with caller-supplied reference time and their verdicts count in the baseline (the corpus runner)."
+archetype = "PF"
+status = "active"
+superseded_by = ""
+authored_with = "0.16.0"
+
+[[tests.shell]]
+command = "cargo test --manifest-path checker/Cargo.toml --test verdict_cases"
