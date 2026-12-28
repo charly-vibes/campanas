@@ -257,13 +257,17 @@ fn all_machines_green() -> String {
 
 /// The everything-agrees bundle: surfaces matching the shared fields.
 fn good_bundle() -> String {
+    // dl0.8: verification reads the bundle's drill surface — the baseline
+    // carries :post-join-digest matching the shared field's declared value.
     bundle(
         r#":live-install-table {:evidence-state :known :value "sha256:decl" :source "p" :observed-at "2026-12-03T11:00:00Z"}
           :live-gate-table     {:evidence-state :known :value #{:test-suite} :source "p" :observed-at "2026-12-03T11:00:00Z"}
           :record-registry     {:evidence-state :known :value #{}
                                 :source "attempts.edn" :observed-at "2026-12-03T11:00:00Z"}
           :enforcement-chain   {:evidence-state :known :value "exec-hook" :source "hooks" :observed-at "2026-12-03T11:00:00Z"}
-          :credential-liveness {:evidence-state :known :value "live" :source "vault" :observed-at "2026-12-03T11:30:00Z"}"#,
+          :credential-liveness {:evidence-state :known :value "live" :source "vault" :observed-at "2026-12-03T11:30:00Z"}
+          :post-join-digest    {:evidence-state :known :value "sha256:joined" :source "post-join hash" :observed-at "2026-12-03T11:00:00Z"}
+          :drill-evidence      {:evidence-state :known :value "drill-2026-12-01" :source "restore drill log" :observed-at "2026-12-03T11:00:00Z"}"#,
         &all_machines_green(),
     )
 }

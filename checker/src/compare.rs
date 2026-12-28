@@ -221,7 +221,7 @@ fn check_all(
         check_join_shapes(barrier_kind.as_str(), &barrier_name, pre, origin_declared(barrier), record)?;
 
         for (i, p) in pre.iter().enumerate() {
-            eval_precondition(declaration, bundle, table, barrier_kind.as_str(), kind.as_str(), &barrier_name, i, p, record)?;
+            eval_precondition(declaration, bundle, table, barrier_kind.as_str(), kind.as_str(), risk.as_str(), &barrier_name, i, p, record)?;
         }
     }
 
@@ -458,6 +458,7 @@ fn eval_precondition(
     table: &MachineTable,
     barrier_kind: &str,
     op_kind: &str,
+    risk_class: &str,
     barrier: &str,
     i: usize,
     p: &Value,
@@ -513,7 +514,7 @@ fn eval_precondition(
         "feasibility" => eval_feasibility(bundle, &machine_name, barrier, i, p, record),
         "freshness" => eval_freshness(bundle, &machine_name, barrier, i, p, record),
         "enforcement" => eval_enforcement(declaration, bundle, &machine_name, barrier, i, p, record),
-        "verification" => eval_verification(declaration, barrier_kind, &machine_name, barrier, i, p, record),
+        "verification" => eval_verification(declaration, bundle, barrier_kind, &machine_name, barrier, i, p, op_kind, risk_class, record),
         "authorization" => eval_authorization(declaration, &machine_name, barrier, i, p, record),
         "presence" => eval_presence(declaration, bundle, &machine, &machine_name, barrier, i, p, record),
         other => Err(refuse(
@@ -639,6 +640,129 @@ fn check_state_clause(
     Ok(())
 }
 
+/// Evidence-family rule (campanas-8ri, dl0.6): each predicate accepts only
+/// the declared-side evidence states that carry a usable value —
+/// `:contradicted` and `:stale` refuse for every value-consuming predicate
+/// (disputed or expired evidence is not a usable value); `:unknown` refuses
+/// without a default-safety record, and WITH one the six justification
+/// flags must all be exactly true — one false flag makes the default unsafe
+/// (dl0.7). Unknown-without-default keeps each eval's own fail-closed
+/// refusal (their texts are assertion surfaces).
+fn check_declared_evidence(
+    spec: &Value,
+    field: &str,
+    class: PredicateClass,
+    machine_sym: &Option<Sym>,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    let evidence = spec
+        .get("evidence-state")
+        .map(sym_name)
+        .unwrap_or_else(|| "unknown".into());
+    match evidence.as_str() {
+        "contradicted" | "stale" => {
+            let ev = if evidence == "contradicted" {
+                EvidenceState::Contradicted
+            } else {
+                EvidenceState::Stale
+            };
+            Err(refuse(
+                machine_sym.clone(),
+                "inv-3",
+                class,
+                ev,
+                format!(
+                    "inv-3 (machine {}): barrier {} precondition {} — field :{} evidence is :{} — the predicate cannot use it (disputed or expired evidence is not a usable value)",
+                    machine, barrier, i, field, evidence
+                ),
+                origin_declared(spec),
+                record,
+            ))
+        }
+        "unknown" => {
+            let Some(default) = spec.get("default") else {
+                return Ok(()); // unknown without a default: the caller's fail-closed refusal
+            };
+            const FLAGS: [&str; 6] = [
+                "deterministic",
+                "documented",
+                "reproducible",
+                "non-destructive",
+                "environment-independent",
+                "risk-safe",
+            ];
+            let justification = default.get("justification");
+            for flag in FLAGS {
+                if justification.and_then(|j| j.get(flag)) != Some(&Value::Bool(true)) {
+                    return Err(refuse(
+                        machine_sym.clone(),
+                        "inv-3",
+                        class,
+                        EvidenceState::Unknown,
+                        format!(
+                            "inv-3 (machine {}): barrier {} precondition {} — field :{} carries an unsafe default-safety record: :{} is not exactly true — a default must carry all six justifications (dl0.7)",
+                            machine, barrier, i, field, flag
+                        ),
+                        origin_declared(default),
+                        record,
+                    ));
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The declared field spec for a predicate + its usable-value checks
+/// (evidence allowlist + unknown-without-default fail-closed), shared by
+/// every predicate that consumes a declared field's value.
+fn usable_declared_field<'a>(
+    declaration: &'a Value,
+    field: &str,
+    class: PredicateClass,
+    machine_sym: &Option<Sym>,
+    machine: &str,
+    barrier: &str,
+    i: usize,
+    p: &Value,
+    record: &Value,
+) -> Result<&'a Value, Box<RefusalVerdict>> {
+    let spec = field_spec(declaration, field).ok_or_else(|| {
+        refuse(
+            machine_sym.clone(),
+            "schema",
+            PredicateClass::Presence,
+            EvidenceState::Unknown,
+            format!(
+                "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
+                barrier, i, field
+            ),
+            origin_declared(p),
+            record,
+        )
+    })?;
+    check_declared_evidence(spec, field, class, machine_sym, machine, barrier, i, record)?;
+    if spec.get("evidence-state").map(sym_name).as_deref() == Some("unknown") && spec.get("default").is_none() {
+        return Err(refuse(
+            machine_sym.clone(),
+            "inv-3",
+            class,
+            EvidenceState::Unknown,
+            format!(
+                "inv-3 (machine {}): barrier {} precondition {} — field :{} evidence is :unknown with no default-safety record (fail-closed)",
+                machine, barrier, i, field
+            ),
+            origin_declared(spec),
+            record,
+        ));
+    }
+    Ok(spec)
+}
+
 /// inv-13 (NonEmptiness): `:field` must resolve to a non-empty collection.
 fn eval_non_empty_set(
     declaration: &Value,
@@ -653,19 +777,11 @@ fn eval_non_empty_set(
         .get("field")
         .map(sym_name)
         .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :non-empty-set missing :field", barrier, i), origin_declared(p), record))?;
-    let value = resolve_declared(declaration, &field).ok_or_else(|| {
-        refuse(machine_sym.clone(),
-            "schema",
-            PredicateClass::Presence,
-            EvidenceState::Unknown,
-            format!(
-                "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
-                barrier, i, field
-            ),
-            origin_declared(p),
-            record,
-        )
-    })?;
+    // Evidence family (campanas-8ri): the declared side must be usable —
+    // contradicted/stale refuse, unknown refuses without a default.
+    let spec = usable_declared_field(declaration, &field, PredicateClass::NonEmptiness, &machine_sym, machine, barrier, i, p, record)?;
+    let nil = Value::Nil();
+    let value = spec.get("value").or_else(|| spec.get("default").and_then(|d| d.get("value"))).unwrap_or(&nil);
     let empty = match &value.kind {
         ValueKind::Set(s) => s.is_empty(),
         ValueKind::Vector(v) => v.is_empty(),
@@ -974,19 +1090,11 @@ fn eval_consistency(
         .get("extracted")
         .map(sym_name)
         .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :consistency missing :extracted", barrier, i), origin_declared(p), record))?;
-    let declared = resolve_declared(declaration, &declared_key).ok_or_else(|| {
-        refuse(machine_sym.clone(),
-            "schema",
-            PredicateClass::Presence,
-            EvidenceState::Unknown,
-            format!(
-                "barrier {} precondition {}: :declared {:?} does not resolve to a declared field",
-                barrier, i, declared_key
-            ),
-            origin_declared(p),
-            record,
-        )
-    })?;
+    // Evidence family (campanas-8ri): :consistency needs a usable declared
+    // side — contradicted evidence refuses before any comparison.
+    let declared_spec = usable_declared_field(declaration, &declared_key, PredicateClass::Consistency, &machine_sym, machine, barrier, i, p, record)?;
+    let nil = Value::Nil();
+    let declared = declared_spec.get("value").or_else(|| declared_spec.get("default").and_then(|d| d.get("value"))).unwrap_or(&nil);
 
     let entry = lookup(extracted, &surface).ok_or_else(|| {
         // Fail-closed: a missing surface is unknown evidence, not a pass.
@@ -1449,19 +1557,11 @@ fn eval_enforcement(
         .get("extracted")
         .map(sym_name)
         .ok_or_else(|| refuse(machine_sym.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :enforcement missing :extracted — a propagation without a diff target is a promise, not a gate (inv-11)", barrier, i), origin_declared(p), record))?;
-    let declared = resolve_declared(declaration, &prop_ref).ok_or_else(|| {
-        refuse(machine_sym.clone(),
-            "inv-11",
-            PredicateClass::Enforcement,
-            EvidenceState::Unknown,
-            format!(
-                "inv-11 (machine {}): barrier {} precondition {} — :propagation {:?} does not resolve to a declared field",
-                machine, barrier, i, prop_ref
-            ),
-            origin_declared(p),
-            record,
-        )
-    })?;
+    // Evidence family (campanas-8ri): :enforcement needs a usable declared
+    // side — contradicted evidence refuses before the chain diff.
+    let declared_spec = usable_declared_field(declaration, &prop_ref, PredicateClass::Enforcement, &machine_sym, machine, barrier, i, p, record)?;
+    let nil = Value::Nil();
+    let declared = declared_spec.get("value").or_else(|| declared_spec.get("default").and_then(|d| d.get("value"))).unwrap_or(&nil);
     let extracted_v = bundle.get("extracted").unwrap_or(bundle);
     let entry = bundle.get("extracted").and_then(|e| lookup(e, &surface)).ok_or_else(|| {
         refuse(machine_sym.clone(),
@@ -1535,16 +1635,24 @@ fn eval_enforcement(
     }
 }
 
-/// inv-7 (locked) / inv-12 (unlockable): the field's evidence state must
-/// not be the refused `:not` state; `:unknown` proceeds only on a complete
-/// default-safety record (default-safety contract).
+/// inv-7 (locked) / inv-12 (unlockable): the field's evidence must be
+/// VERIFIED — a declared claim is not drill evidence (dl0.6) — and the
+/// bundle must show the same evidence value (dl0.8: a declaration cannot
+/// verify itself). `:unknown` proceeds only on a complete AND all-true
+/// default-safety record, and never on non-low-risk work — a default
+/// cannot stand in for a restore drill (dl0.7 wins the dl0.7/dl0.8
+/// disagreement; c5's rehearsal shape keeps the low-risk default).
+#[allow(clippy::too_many_arguments)] // internal dispatch; every arg is load-bearing
 fn eval_verification(
     declaration: &Value,
+    bundle: &Value,
     barrier_kind: &str,
     machine: &str,
     barrier: &str,
     i: usize,
     p: &Value,
+    op_kind: &str,
+    risk_class: &str,
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
     let machine_sym = p.get("machine").and_then(|m| m.as_sym()).cloned();
@@ -1602,9 +1710,10 @@ fn eval_verification(
         ));
     }
     if evidence == "unknown" {
-        // Default-safety: a complete default-safety record (schema-validated
-        // for completeness) turns unknown evidence into the declared default;
-        // without one the unknown refuses (failure-open is the refusing class).
+        // Default-safety: the record must be complete (schema) AND all-true
+        // (dl0.7) — and even then it stands in for the drill only on
+        // :low-risk work (c5's rehearsal shape).
+        check_declared_evidence(spec, &field, PredicateClass::Verification, &machine_sym, machine, barrier, i, record)?;
         if spec.get("default").is_none() {
             return Err(refuse(machine_sym.clone(),
                 inv,
@@ -1618,6 +1727,95 @@ fn eval_verification(
                 record,
             ));
         }
+        if risk_class != "low" {
+            return Err(refuse(machine_sym.clone(),
+                inv,
+                PredicateClass::Verification,
+                EvidenceState::Unknown,
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — field {:?} evidence is :unknown with only a default-safety record on a :{} :{} — a default cannot stand in for a restore drill; the bundle must show it (dl0.7)",
+                    inv, machine, barrier, i, field, op_kind, risk_class
+                ),
+                origin_declared(spec),
+                record,
+            ));
+        }
+        return Ok(());
+    }
+    if evidence != "verified" {
+        return Err(refuse(machine_sym.clone(),
+            inv,
+            PredicateClass::Verification,
+            EvidenceState::Declared,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — field {:?} evidence is :{} — restore is verified, not declared (a declared claim is not drill evidence)",
+                inv, machine, barrier, i, field, evidence
+            ),
+            origin_declared(spec),
+            record,
+        ));
+    }
+    // dl0.8: the bundle must show the field's surface — known evidence, and
+    // the SAME value the declaration claims (the drill that was observed is
+    // the drill that was declared).
+    let nil = Value::Nil();
+    let extracted_v = bundle.get("extracted").unwrap_or(&nil);
+    let surface = bundle.get("extracted").and_then(|e| lookup(e, &field)).ok_or_else(|| {
+        refuse(machine_sym.clone(),
+            inv,
+            PredicateClass::Verification,
+            EvidenceState::Unknown,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — the bundle shows no :{} surface: a declaration cannot verify itself — the bundle must show the drill (dl0.8)",
+                inv, machine, barrier, i, field
+            ),
+            origin_extracted(extracted_v),
+            record,
+        )
+    })?;
+    match surface.get("evidence-state").map(sym_name).as_deref() {
+        Some("known") => {}
+        Some(other) => {
+            return Err(refuse(machine_sym.clone(),
+                inv,
+                PredicateClass::Verification,
+                if other == "unknown" { EvidenceState::Unknown } else { EvidenceState::Stale },
+                format!(
+                    "{} (machine {}): barrier {} precondition {} — bundle surface :{} evidence is :{} — a drill nobody could observe is not verified (fail-closed)",
+                    inv, machine, barrier, i, field, other
+                ),
+                origin_extracted(surface),
+                record,
+            ))
+        }
+        None => {
+            return Err(refuse(machine_sym.clone(),
+                "schema",
+                PredicateClass::Presence,
+                EvidenceState::Unknown,
+                format!(
+                    "barrier {} precondition {}: bundle surface {:?} malformed — missing :evidence-state (bundle shape)",
+                    barrier, i, field
+                ),
+                origin_extracted(surface),
+                record,
+            ))
+        }
+    }
+    let observed_value = surface.get("value").unwrap_or(&nil);
+    let declared_value = spec.get("value").unwrap_or(&nil);
+    if observed_value != declared_value {
+        return Err(refuse(machine_sym.clone(),
+            inv,
+            PredicateClass::Verification,
+            EvidenceState::Contradicted,
+            format!(
+                "{} (machine {}): barrier {} precondition {} — the drill that was observed ({}) is not the one that was declared ({}) — verification compares values",
+                inv, machine, barrier, i, short(observed_value), short(declared_value)
+            ),
+            origin_extracted(surface),
+            record,
+        ));
     }
     Ok(())
 }
@@ -1652,6 +1850,11 @@ fn eval_authorization(
                 record,
             )
         })?;
+        // Evidence family (campanas-8ri): identifiers carry the same
+        // allowlist — contradicted/stale identity evidence refuses before
+        // the identifier comparison (principal-contradicted,
+        // principal-stale, attempt-id-contradicted).
+        check_declared_evidence(spec, &field, PredicateClass::Authorization, &machine_sym, machine, barrier, i, record)?;
         let unknown = spec.get("evidence-state").map(sym_name).as_deref() == Some("unknown");
         if unknown && spec.get("default").is_none() {
             return Err(refuse(
@@ -1667,6 +1870,7 @@ fn eval_authorization(
                 record,
             ));
         }
+        let nil = Value::Nil();
         let value = match spec.get("value").or_else(|| spec.get("default").and_then(|d| d.get("value"))) {
             Some(v) => v,
             None => {
@@ -1676,7 +1880,7 @@ fn eval_authorization(
                     PredicateClass::Authorization,
                     EvidenceState::Unknown,
                     format!(
-                        "inv-10 (machine {}): barrier {} precondition {} — :{} field carries no identifier value",
+                        "inv-10 (machine {}): barrier {} precondition {} — :{} field carries no identifier value (nil is not an identifier)",
                         machine, barrier, i, refkey
                     ),
                     origin_declared(spec),
@@ -1724,26 +1928,21 @@ fn eval_presence(
         .get("field")
         .map(sym_name)
         .ok_or_else(|| refuse(machine.clone(), "schema", PredicateClass::Presence, EvidenceState::Unknown, format!("barrier {} precondition {}: :presence missing :field", barrier, i), origin_declared(p), record))?;
-    let spec = field_spec(declaration, &field).ok_or_else(|| {
-        refuse(machine.clone(),
-            "schema",
-            PredicateClass::Presence,
-            EvidenceState::Unknown,
-            format!(
-                "barrier {} precondition {}: :field {:?} does not resolve to a declared field",
-                barrier, i, field
-            ),
-            origin_declared(p),
-            record,
-        )
-    })?;
-    if spec.get("evidence-state").map(sym_name).as_deref() == Some("unknown") && spec.get("default").is_none() {
+    // Evidence family (campanas-8ri): a presence check consumes the field's
+    // identity — contradicted/stale evidence refuses, unknown refuses
+    // without a default (the machine-specific checks below still fire).
+    let spec = usable_declared_field(declaration, &field, PredicateClass::Presence, machine, machine_name, barrier, i, p, record)?;
+    // The identity itself must carry a value — nil evidence is not an
+    // attempt id (evidence/attempt-id-nil).
+    let nil = Value::Nil();
+    let identity = spec.get("value").or_else(|| spec.get("default").and_then(|d| d.get("value"))).unwrap_or(&nil);
+    if matches!(identity.kind, ValueKind::Nil) {
         return Err(refuse(machine.clone(),
             "schema",
             PredicateClass::Presence,
             EvidenceState::Unknown,
             format!(
-                "barrier {} precondition {}: field {:?} evidence is :unknown with no default-safety record (fail-closed)",
+                "barrier {} precondition {}: field {:?} carries no identity value (nil) — presence cannot confirm what is not there (fail-closed)",
                 barrier, i, field
             ),
             origin_declared(spec),

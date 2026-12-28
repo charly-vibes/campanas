@@ -24,7 +24,7 @@
 ;;            marks, or a :needs wake-up changing the denominators.
 
 {:baseline {:date "2026-12-28" :commit "56e0b5d66c"
-            :false-proceeds 27 :should-refuse 57
+            :false-proceeds 12 :should-refuse 57
             :leaks 2
             :false-refusals 3 :should-proceed 16
             :pending 3}
@@ -144,16 +144,16 @@
    :why "a failing release is a valid reason to roll back: passing states depend on the operation kind"}
 
   ;; --- 2 evidence: accept a listed set of evidence states per predicate ----
-  {:id "evidence/drill-declared" :ticket "dl0.6" :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-declared" :ticket "dl0.6" :base :deploy :expect :refuse
    :change [[[:declaration :fields :drill :evidence-state] :declared]]
    :why "restore is verified, not declared"}
-  {:id "evidence/drill-contradicted" :ticket "dl0.6" :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-contradicted" :ticket "dl0.6" :base :deploy :expect :refuse
    :change [[[:declaration :fields :drill :evidence-state] :contradicted]]
    :why "contradicted evidence never verifies"}
   {:id "evidence/drill-stale" :base :deploy :expect :refuse
    :change [[[:declaration :fields :drill :evidence-state] :stale]]
    :why "the one state :not names today"}
-  {:id "evidence/drill-self-claimed" :ticket "dl0.8" :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-self-claimed" :ticket "dl0.8" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :drill] :case/remove]]
    :why "a declaration cannot verify itself: the bundle must show the drill"}
   {:id "evidence/unlockable-without-bundle" :ticket "dl0.8" :base :deploy :expect :refuse
@@ -164,34 +164,34 @@
                {:machine :M-restore :predicate :presence :field :attempt-id}]}]
             [[:bundle] {:extracted {}}]]
    :why "no evidence at all must never proceed"}
-  {:id "evidence/drill-differs-in-bundle" :ticket "campanas-1up" :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-differs-in-bundle" :ticket "campanas-1up" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :drill :value] "drill-2"]]
    :why "the drill that was observed is not the one that was declared"}
-  {:id "evidence/drill-unknown-in-bundle" :ticket "campanas-mqi" :base :deploy :expect :refuse :gap true
+  {:id "evidence/drill-unknown-in-bundle" :ticket "campanas-mqi" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :drill :evidence-state] :unknown]]
    :why "a drill nobody could observe is not verified"}
-  {:id "evidence/principal-contradicted" :ticket "campanas-lpu" :base :deploy :expect :refuse :gap true
+  {:id "evidence/principal-contradicted" :ticket "campanas-lpu" :base :deploy :expect :refuse
    :change [[[:declaration :fields :principal :evidence-state] :contradicted]]
    :why "a disputed identity authorizes nothing"}
-  {:id "evidence/principal-stale" :ticket "campanas-6pf" :base :deploy :expect :refuse :gap true
+  {:id "evidence/principal-stale" :ticket "campanas-6pf" :base :deploy :expect :refuse
    :change [[[:declaration :fields :principal :evidence-state] :stale]]
    :why "a stale identity authorizes nothing"}
-  {:id "evidence/attempt-id-contradicted" :ticket "campanas-ehk" :base :deploy :expect :refuse :gap true
+  {:id "evidence/attempt-id-contradicted" :ticket "campanas-ehk" :base :deploy :expect :refuse
    :change [[[:declaration :fields :attempt-id :evidence-state] :contradicted]]
    :why ":presence needs a usable value"}
-  {:id "evidence/gate-set-contradicted" :ticket "campanas-bd3" :base :deploy :expect :refuse :gap true
+  {:id "evidence/gate-set-contradicted" :ticket "campanas-bd3" :base :deploy :expect :refuse
    :change [[[:declaration :fields :gate-set :evidence-state] :contradicted]]
    :why ":non-empty-set needs a usable value"}
-  {:id "evidence/gate-set-unknown" :ticket "campanas-9hp" :base :deploy :expect :refuse :gap true
+  {:id "evidence/gate-set-unknown" :ticket "campanas-9hp" :base :deploy :expect :refuse
    :change [[[:declaration :fields :gate-set :evidence-state] :unknown]]
    :why "unknown evidence without a default refuses for every predicate"}
-  {:id "evidence/install-digest-contradicted" :ticket "campanas-43b" :base :deploy :expect :refuse :gap true
+  {:id "evidence/install-digest-contradicted" :ticket "campanas-43b" :base :deploy :expect :refuse
    :change [[[:declaration :fields :install-digest :evidence-state] :contradicted]]
    :why ":consistency needs a usable declared side"}
-  {:id "evidence/gate-chain-contradicted" :ticket "campanas-5sy" :base :deploy :expect :refuse :gap true
+  {:id "evidence/gate-chain-contradicted" :ticket "campanas-5sy" :base :deploy :expect :refuse
    :change [[[:declaration :fields :gate-chain :evidence-state] :contradicted]]
    :why ":enforcement needs a usable declared side"}
-  {:id "evidence/attempt-id-nil" :ticket "campanas-a9o" :base :deploy :expect :refuse :gap true
+  {:id "evidence/attempt-id-nil" :ticket "campanas-a9o" :base :deploy :expect :refuse
    :change [[[:declaration :fields :attempt-id :value] nil]]
    :why "a present field has a value"}
   {:id "evidence/attempt-id-no-value" :ticket nil :base :deploy :expect :refuse
@@ -202,7 +202,7 @@
    :why "a declared identifier is enough for :authorization"}
 
   ;; --- 3 defaults: a default must be safe, and never proves a drill --------
-  {:id "default/unsafe" :ticket "dl0.7" :base :deploy :expect :refuse :gap true
+  {:id "default/unsafe" :ticket "dl0.7" :base :deploy :expect :refuse
    :change [[[:declaration :fields :principal]
              {:epistemic-class :observable :evidence-state :unknown
               :default {:value "operator-1"
@@ -216,7 +216,7 @@
                         :justification {:deterministic true :documented true :reproducible true
                                         :non-destructive true :environment-independent true :risk-safe true}}}]]
    :why "a fully justified default proceeds"}
-  {:id "default/drill-on-high-risk-deploy" :ticket "campanas-7ab" :base :deploy :expect :refuse :gap true
+  {:id "default/drill-on-high-risk-deploy" :ticket "campanas-7ab" :base :deploy :expect :refuse
    :change [[[:declaration :fields :drill]
              {:epistemic-class :extractable :evidence-state :unknown
               :default {:value "drill-7"
