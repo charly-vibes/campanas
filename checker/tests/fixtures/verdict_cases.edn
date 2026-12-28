@@ -1,0 +1,404 @@
+;; Verdict cases: what `campanas check` must refuse, and what it must not.
+;;
+;; Every case is a base that proceeds plus the smallest change that should
+;; decide the verdict. If a case refuses, the change is the reason.
+;;
+;;   :id       stable name, <rule>/<case>
+;;   :ticket   tracker id; nil = not filed yet
+;;   :base     a key of :bases
+;;   :change   [[path value] ...] applied in order. A path starts with
+;;             :declaration, :bundle or :table. An index equal to the vector
+;;             length appends. The value :case/remove deletes the entry.
+;;   :expect   :proceed | :refuse
+;;   :hide     text that must not appear in the verdict or the stderr line
+;;   :gap      true = the checker gets this wrong today. The runner fails if a
+;;             gap starts passing, so the mark must be removed with the fix.
+;;   :needs    an input the checker does not have yet; the case is not run
+;;   :why      the rule in one line
+;;
+;; Table: checker/table.edn. Tokens are fake.
+
+{:bases
+ {:deploy
+  {:declaration
+   {:operation {:kind :deploy :risk-class :high}
+    :fields
+    {:gate-set         {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+     :gate-chain       {:epistemic-class :declarable :evidence-state :declared :value "pre-push blocks on nonzero exit"}
+     :install-digest   {:epistemic-class :declarable :evidence-state :declared :value {"app.service" "sha256:v1"}}
+     :drill            {:epistemic-class :extractable :evidence-state :verified :value "drill-7"}
+     :attempt-id       {:epistemic-class :decided :evidence-state :declared :value "attempt-3"}
+     :principal        {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+     :session-kind     {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
+    :barriers
+    {:flip
+     {:kind :locked
+      :preconditions
+      [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}                                    ; 0
+       {:machine :M-config :predicate :consistency :declared :install-digest :extracted :live-install-table}          ; 1
+       {:machine :M-credential :state :fresh-at-start :predicate :freshness :extracted :credential :stale-after "PT1H"} ; 2
+       {:machine :M-verify :predicate :feasibility :wait :healthz :expect "healthz 200"
+        :bounds {:max-wait "PT2M" :on-expiry :refuse}}                                                               ; 3
+       {:machine :M-restore :predicate :verification :field :drill :not :stale}                                       ; 4
+       {:machine :M-gate :predicate :authorization :principal :principal :session-kind :session-kind}                 ; 5
+       {:machine :M-gate :predicate :enforcement :propagation :gate-chain :extracted :enforcement-chain}              ; 6
+       {:machine :M-record :predicate :presence :field :attempt-id}]}}}                                               ; 7
+   :bundle
+   {:extracted
+    {:live-install-table {:evidence-state :known :value {"app.service" "sha256:v1"} :observed-at "2026-12-03T11:50:00Z"}
+     :credential         {:evidence-state :known :value "valid" :observed-at "2026-12-03T11:50:00Z"}
+     :healthz            {:evidence-state :known :value "healthz 200" :observed-at "2026-12-03T11:50:00Z"}
+     :drill              {:evidence-state :known :value "drill-7" :observed-at "2026-12-03T11:50:00Z"}
+     :enforcement-chain  {:evidence-state :known :value "pre-push blocks on nonzero exit" :observed-at "2026-12-03T11:50:00Z"}
+     :record-registry    {:evidence-state :known :value ["attempt-1" "attempt-2"] :observed-at "2026-12-03T11:50:00Z"}}
+    :machines
+    {:M-gate       {:state :green :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}
+     :M-credential {:state :fresh-at-start :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}}
+    :reference-time "2026-12-03T12:00:00Z"}}
+
+  :bootstrap
+  {:declaration
+   {:operation {:kind :bootstrap :risk-class :high}
+    :fields
+    {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
+    :barriers
+    {:flip
+     {:kind :locked
+      :preconditions
+      [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+       {:machine :M-flip :state :never-live :predicate :presence :field :gate-set}]}}}
+   :bundle
+   {:extracted {}
+    :machines
+    {:M-gate {:state :green :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}
+     :M-flip {:state :never-live :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}}
+    :reference-time "2026-12-03T12:00:00Z"}}
+
+  :rollback
+  {:declaration
+   {:operation {:kind :rollback :risk-class :high}
+    :fields
+    {:drill {:epistemic-class :extractable :evidence-state :verified :value "drill-7"}}
+    :barriers
+    {:restore
+     {:kind :locked
+      :preconditions
+      [{:machine :M-restore :state :previous-release-known :predicate :verification :field :drill :not :stale}]}
+     :verify
+     {:kind :locked
+      :preconditions
+      [{:machine :M-verify :state :pass :predicate :feasibility :wait :healthz :expect "healthz 200"
+        :bounds {:max-wait "PT2M" :on-expiry :refuse}}]}}}
+   :bundle
+   {:extracted
+    {:drill   {:evidence-state :known :value "drill-7" :observed-at "2026-12-03T11:50:00Z"}
+     :healthz {:evidence-state :known :value "healthz 200" :observed-at "2026-12-03T11:50:00Z"}}
+    :machines
+    {:M-restore {:state :previous-release-known :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}
+     :M-verify  {:state :pass :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}}
+    :reference-time "2026-12-03T12:00:00Z"}}}
+
+ :cases
+ [;; --- bases: nothing below means anything unless these proceed ------------
+  {:id "base/deploy"    :base :deploy    :change [] :expect :proceed :why "a complete deploy proceeds"}
+  {:id "base/bootstrap" :base :bootstrap :change [] :expect :proceed :why "a first deploy proceeds"}
+  {:id "base/rollback"  :base :rollback  :change [] :expect :proceed :why "a drilled rollback proceeds"}
+
+  ;; --- 1 state: only a machine's passing states satisfy a :state clause ----
+  {:id "state/gate-red" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 0 :state] :red]
+            [[:bundle :machines :M-gate :state] :red]]
+   :why "requiring a red gate is not a gate"}
+  {:id "state/gate-only-declared" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 0 :state] :declared]
+            [[:bundle :machines :M-gate :state] :declared]]
+   :why "a gate that was only declared has not run"}
+  {:id "state/credential-expired" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 2 :state] :expired-refused]
+            [[:bundle :machines :M-credential :state] :expired-refused]]
+   :why "an expired credential never admits a deploy"}
+  {:id "state/verify-fail" :ticket nil :base :rollback :expect :refuse :gap true
+   :change [[[:declaration :barriers :verify :preconditions 0 :state] :fail]
+            [[:bundle :machines :M-verify :state] :fail]]
+   :why "the check after a restore must pass, not fail"}
+  {:id "state/credential-fresh-at-publish" :base :deploy :expect :proceed
+   :change [[[:declaration :barriers :flip :preconditions 2 :state] :fresh-at-publish]
+            [[:bundle :machines :M-credential :state] :fresh-at-publish]]
+   :why "a machine can have more than one passing state"}
+  {:id "state/rollback-because-live-fails" :base :rollback :expect :proceed
+   :change [[[:declaration :fields :reason] {:epistemic-class :declarable :evidence-state :declared :value "healthz failing"}]
+            [[:declaration :barriers :restore :preconditions 1] {:machine :M-verify :state :fail :predicate :presence :field :reason}]
+            [[:declaration :barriers :verify :preconditions 0 :state] :case/remove]
+            [[:declaration :barriers :verify :preconditions 1] {:machine :M-restore :state :previous-release-known :predicate :presence :field :reason}]
+            [[:bundle :machines :M-verify :state] :fail]]
+   :why "a failing release is a valid reason to roll back: passing states depend on the operation kind"}
+
+  ;; --- 2 evidence: accept a listed set of evidence states per predicate ----
+  {:id "evidence/drill-declared" :ticket "dl0.6" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :drill :evidence-state] :declared]]
+   :why "restore is verified, not declared"}
+  {:id "evidence/drill-contradicted" :ticket "dl0.6" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :drill :evidence-state] :contradicted]]
+   :why "contradicted evidence never verifies"}
+  {:id "evidence/drill-stale" :base :deploy :expect :refuse
+   :change [[[:declaration :fields :drill :evidence-state] :stale]]
+   :why "the one state :not names today"}
+  {:id "evidence/drill-self-claimed" :ticket "dl0.8" :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :extracted :drill] :case/remove]]
+   :why "a declaration cannot verify itself: the bundle must show the drill"}
+  {:id "evidence/unlockable-without-bundle" :ticket "dl0.8" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip]
+             {:kind :unlockable
+              :preconditions
+              [{:machine :M-restore :predicate :verification :field :drill :not :stale}
+               {:machine :M-restore :predicate :presence :field :attempt-id}]}]
+            [[:bundle] {:extracted {}}]]
+   :why "no evidence at all must never proceed"}
+  {:id "evidence/drill-differs-in-bundle" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :extracted :drill :value] "drill-2"]]
+   :why "the drill that was observed is not the one that was declared"}
+  {:id "evidence/drill-unknown-in-bundle" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :extracted :drill :evidence-state] :unknown]]
+   :why "a drill nobody could observe is not verified"}
+  {:id "evidence/principal-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :principal :evidence-state] :contradicted]]
+   :why "a disputed identity authorizes nothing"}
+  {:id "evidence/principal-stale" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :principal :evidence-state] :stale]]
+   :why "a stale identity authorizes nothing"}
+  {:id "evidence/attempt-id-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :attempt-id :evidence-state] :contradicted]]
+   :why ":presence needs a usable value"}
+  {:id "evidence/gate-set-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :gate-set :evidence-state] :contradicted]]
+   :why ":non-empty-set needs a usable value"}
+  {:id "evidence/gate-set-unknown" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :gate-set :evidence-state] :unknown]]
+   :why "unknown evidence without a default refuses for every predicate"}
+  {:id "evidence/install-digest-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :install-digest :evidence-state] :contradicted]]
+   :why ":consistency needs a usable declared side"}
+  {:id "evidence/gate-chain-contradicted" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :gate-chain :evidence-state] :contradicted]]
+   :why ":enforcement needs a usable declared side"}
+  {:id "evidence/attempt-id-nil" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :attempt-id :value] nil]]
+   :why "a present field has a value"}
+  {:id "evidence/attempt-id-no-value" :ticket nil :base :deploy :expect :refuse
+   :change [[[:declaration :fields :attempt-id :value] :case/remove]]
+   :why "a present field has a value"}
+  {:id "evidence/principal-declared" :base :deploy :expect :proceed
+   :change [[[:declaration :fields :principal :evidence-state] :declared]]
+   :why "a declared identifier is enough for :authorization"}
+
+  ;; --- 3 defaults: a default must be safe, and never proves a drill --------
+  {:id "default/unsafe" :ticket "dl0.7" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :principal]
+             {:epistemic-class :observable :evidence-state :unknown
+              :default {:value "operator-1"
+                        :justification {:deterministic true :documented true :reproducible true
+                                        :non-destructive true :environment-independent true :risk-safe false}}}]]
+   :why "one false flag makes the default unsafe"}
+  {:id "default/safe" :ticket "dl0.7" :base :deploy :expect :proceed
+   :change [[[:declaration :fields :principal]
+             {:epistemic-class :observable :evidence-state :unknown
+              :default {:value "operator-1"
+                        :justification {:deterministic true :documented true :reproducible true
+                                        :non-destructive true :environment-independent true :risk-safe true}}}]]
+   :why "a fully justified default proceeds"}
+  {:id "default/drill-on-high-risk-deploy" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :drill]
+             {:epistemic-class :extractable :evidence-state :unknown
+              :default {:value "drill-7"
+                        :justification {:deterministic true :documented true :reproducible true
+                                        :non-destructive true :environment-independent true :risk-safe true}}}]
+            [[:bundle :extracted :drill] :case/remove]]
+   :why "dl0.7 and dl0.8 disagree here: a default cannot stand in for a restore drill"}
+
+  ;; --- 4 time: evidence is dated, not from the future, and recent ----------
+  {:id "time/observed-in-future" :ticket "dl0.10" :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :extracted :credential :observed-at] "2099-01-01T00:00:00Z"]]
+   :why "evidence cannot come from after the reference time"}
+  {:id "time/observed-at-reference" :ticket "dl0.10" :base :deploy :expect :proceed
+   :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T12:00:00Z"]]
+   :why "equal timestamps are fine"}
+  {:id "time/window-edge" :base :deploy :expect :proceed
+   :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T11:00:00Z"]]
+   :why "exactly one hour old is inside a PT1H window"}
+  {:id "time/window-exceeded" :base :deploy :expect :refuse
+   :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T10:59:59Z"]]
+   :why "one second past the window is stale"}
+  {:id "time/state-in-future" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :machines :M-gate :observed-at] "2099-01-01T00:00:00Z"]]
+   :why "machine states follow the same clock rules as extracted fields"}
+  {:id "time/state-undated" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :machines :M-gate :observed-at] :case/remove]]
+   :why "a green gate with no date could be from any release"}
+  {:id "time/trailing-text" :ticket "dl0.15" :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :extracted :credential :observed-at] "2026-12-03T11:50:00+00:00junk"]]
+   :why "a timestamp is the whole string"}
+  {:id "time/old-bundle" :ticket "dl0.1" :base :deploy :expect :refuse :needs :caller-time
+   :at "2026-12-22T12:00:00Z" :change []
+   :why "a bundle must not vouch for its own age"}
+  {:id "time/old-gate-in-new-bundle" :ticket "dl0.1" :base :deploy :expect :refuse :needs :caller-time
+   :at "2026-12-03T12:05:00Z"
+   :change [[[:bundle :machines :M-gate :observed-at] "1999-01-01T00:00:00Z"]]
+   :why "age is checked per entry, or one fresh read hides an old gate"}
+  {:id "time/recent-bundle" :ticket "dl0.1" :base :deploy :expect :proceed :needs :caller-time
+   :at "2026-12-03T12:05:00Z" :change []
+   :why "a five-minute-old bundle is fine"}
+
+  ;; --- 5 observed value: seeing a check fail is not passing it -------------
+  {:id "value/health-503" :ticket "dl0.12" :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :extracted :healthz :value] "healthz 503"]]
+   :why "the read happened and it failed"}
+  {:id "value/health-no-expectation" :ticket "dl0.12" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 3 :expect] :case/remove]]
+   :why "a read with no expected value cannot pass or fail"}
+  {:id "value/exclusive-scalar-in-set" :ticket "dl0.13" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :a] {:epistemic-class :declarable :evidence-state :declared :value "x"}]
+            [[:bundle :extracted :b] {:evidence-state :known :value #{"x" "y"} :observed-at "2026-12-03T11:50:00Z"}]
+            [[:declaration :barriers :flip :preconditions 8]
+             {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :mutually-exclusive}]]
+   :why "x is in the set"}
+  {:id "value/exclusive-set-has-scalar" :ticket "dl0.13" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :a] {:epistemic-class :declarable :evidence-state :declared :value #{"x" "y"}}]
+            [[:bundle :extracted :b] {:evidence-state :known :value "x" :observed-at "2026-12-03T11:50:00Z"}]
+            [[:declaration :barriers :flip :preconditions 8]
+             {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :mutually-exclusive}]]
+   :why "same rule in the other direction"}
+  {:id "value/exclusive-scalar-absent" :ticket "dl0.13" :base :deploy :expect :proceed
+   :change [[[:declaration :fields :a] {:epistemic-class :declarable :evidence-state :declared :value "z"}]
+            [[:bundle :extracted :b] {:evidence-state :known :value #{"x" "y"} :observed-at "2026-12-03T11:50:00Z"}]
+            [[:declaration :barriers :flip :preconditions 8]
+             {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :mutually-exclusive}]]
+   :why "z is not in the set"}
+  {:id "value/unique-distinct-maps" :ticket "dl0.21" :base :deploy :expect :proceed :gap true
+   :change [[[:bundle :extracted :b] {:evidence-state :known :value [{:id 1} {:id 2}] :observed-at "2026-12-03T11:50:00Z"}]
+            [[:declaration :barriers :flip :preconditions 8]
+             {:machine :M-config :predicate :consistency :declared :gate-set :extracted :b :relation :unique}]]
+   :why "different maps are not duplicates"}
+  {:id "value/unique-same-map-twice" :ticket "dl0.21" :base :deploy :expect :refuse
+   :change [[[:bundle :extracted :b] {:evidence-state :known :value [{:id 1} {:id 1}] :observed-at "2026-12-03T11:50:00Z"}]
+            [[:declaration :barriers :flip :preconditions 8]
+             {:machine :M-config :predicate :consistency :declared :gate-set :extracted :b :relation :unique}]]
+   :why "the same map twice is a duplicate"}
+  {:id "value/unique-namespaces" :ticket "dl0.21" :base :deploy :expect :proceed :gap true
+   :change [[[:bundle :extracted :b] {:evidence-state :known :value [:a/x :b/x] :observed-at "2026-12-03T11:50:00Z"}]
+            [[:declaration :barriers :flip :preconditions 8]
+             {:machine :M-config :predicate :consistency :declared :gate-set :extracted :b :relation :unique}]]
+   :why ":a/x and :b/x are different keywords"}
+
+  ;; --- 6 shape: unknown keys and values refuse at every level --------------
+  {:id "shape/precondition-key" :ticket "dl0.14" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 1 :stat] :carried-digest]]
+   :why "a misspelled :state silently drops a check"}
+  {:id "shape/operation-key" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :operation :flip-tol] :release-flip]]
+   :why "a misspelled :flip-tool silently drops the tool pin"}
+  {:id "shape/declaration-key" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :bariers] {}]]
+   :why "a misspelled top-level key silently drops a section"}
+  {:id "shape/barrier-key" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :precondition] []]]
+   :why "same rule for barriers"}
+  {:id "shape/field-key" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :fields :drill :evidense-state] :stale]]
+   :why "same rule for fields"}
+  {:id "shape/table-key" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:table :machines :M-install :requires-constraint] true]]
+   :why "a misspelled flag in the table silently drops a requirement"}
+  {:id "shape/bundle-key" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:bundle :machines :M-gate :evidence-sate] :stale]]
+   :why "same rule for bundle entries"}
+  {:id "shape/risk-class" :ticket nil :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :operation :risk-class] :hihg]]
+   :why "a misspelled risk class must not pick a weaker rule set"}
+  {:id "shape/max-wait" :ticket "dl0.11" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 3 :bounds :max-wait] "banana"]]
+   :why "a bound is a duration"}
+  {:id "shape/flip-tool-pinned" :base :deploy :expect :proceed
+   :change [[[:declaration :operation :flip-tool] :release-flip]
+            [[:declaration :fields :flip-tool-pin]
+             {:epistemic-class :declarable :evidence-state :declared
+              :value {:tool "release-flip" :version "1.2.0" :digest "sha256:t1"}}]]
+   :why "a known optional key still works"}
+
+  ;; --- 7 required gates: the operation decides what must be checked --------
+  {:id "required/deploy-only-docs" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions]
+             [{:machine :M-docs :state :generated-from-probe :predicate :non-empty-set :field :gate-set}]]
+            [[:bundle :machines :M-docs] {:state :generated-from-probe :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}]]
+   :why "fresh docs do not make a deploy safe"}
+  {:id "required/deploy-no-gate" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 6] :case/remove]
+            [[:declaration :barriers :flip :preconditions 5] :case/remove]
+            [[:declaration :barriers :flip :preconditions 0] :case/remove]]
+   :why "a high-risk deploy checks M-gate"}
+  {:id "required/deploy-gate-without-state" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 0 :state] :case/remove]]
+   :why "naming M-gate without requiring :green checks nothing"}
+  {:id "required/deploy-no-config" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 1] :case/remove]]
+   :why "a high-risk deploy checks M-config"}
+  {:id "required/deploy-no-verify" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 3] :case/remove]]
+   :why "a high-risk deploy checks M-verify"}
+  {:id "required/deploy-no-record" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 7] :case/remove]]
+   :why "a high-risk deploy checks M-record, or duplicate attempts pass"}
+  {:id "required/bootstrap-over-live" :ticket nil :base :bootstrap :expect :refuse :gap true
+   :change [[[:declaration :barriers :flip :preconditions 1] :case/remove]
+            [[:bundle :machines :M-flip :state] :flipped]]
+   :why "calling a deploy :bootstrap must not skip the deploy rules on a live system"}
+  {:id "required/adopter-drops-operator-rule" :ticket "dl0.22" :base :deploy :expect :refuse :gap true
+   :change [[[:table :machines :M-record :requires-operator] :case/remove]]
+   :why "an adopter table may add rules, not drop them"}
+  {:id "required/deploy-without-optional-checks" :ticket "dl0.9" :base :deploy :expect :proceed
+   :change [[[:declaration :barriers :flip :preconditions 6] :case/remove]
+            [[:declaration :barriers :flip :preconditions 5] :case/remove]
+            [[:declaration :barriers :flip :preconditions 4] :case/remove]
+            [[:declaration :barriers :flip :preconditions 2] :case/remove]]
+   :why "gate, config, verify and record are enough: the set bogart checks today"}
+  {:id "required/low-risk-runbook" :ticket "dl0.9" :base :deploy :expect :proceed
+   :change [[[:declaration :operation :risk-class] :low]
+            [[:declaration :barriers :flip :preconditions]
+             [{:machine :M-docs :state :generated-from-probe :predicate :non-empty-set :field :gate-set}]]
+            [[:bundle :machines :M-docs] {:state :generated-from-probe :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}]]
+   :why "vandelay's runbook check has this shape and must keep working"}
+
+  ;; --- 8 secrets: found everywhere, printed nowhere ------------------------
+  {:id "secret/attempt-id-echoed" :ticket "dl0.17" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+   :change [[[:declaration :fields :attempt-id :value] "ghp_FAKEFAKE"]]
+   :why "refused, but the record prints it"}
+  {:id "secret/mismatch-echoed" :ticket "dl0.17" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+   :change [[[:declaration :fields :install-digest :value] "ghp_FAKEFAKE"]]
+   :why "refused, but the mismatch line prints it"}
+  {:id "secret/in-operation" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2" :gap true
+   :change [[[:declaration :operation :flip-tool] "password=hunter2"]
+            [[:declaration :fields :flip-tool-pin]
+             {:epistemic-class :declarable :evidence-state :declared
+              :value {:tool "release-flip" :version "1.2.0" :digest "sha256:t1"}}]]
+   :why "the operation is copied into the record, so it is scanned"}
+  {:id "secret/in-default" :ticket "dl0.18" :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+   :change [[[:declaration :fields :z]
+             {:epistemic-class :declarable :evidence-state :unknown
+              :default {:value "ghp_FAKEFAKE"
+                        :justification {:deterministic true :documented true :reproducible true
+                                        :non-destructive true :environment-independent true :risk-safe true}}}]]
+   :why "a default is a value"}
+  {:id "secret/string-key" :ticket "dl0.18" :base :deploy :expect :refuse :hide "hunter2" :gap true
+   :change [[[:declaration :fields :z] {:epistemic-class :declarable :evidence-state :declared :value {"password" "hunter2"}}]]
+   :why "a string key names a secret as well as a keyword does"}
+  {:id "secret/in-source" :ticket nil :base :deploy :expect :refuse :hide "ghp_FAKEFAKE" :gap true
+   :change [[[:bundle :extracted :healthz :source] "curl -H 'Authorization: token ghp_FAKEFAKE' https://app.invalid"]]
+   :why "extraction commands often carry credentials"}
+  {:id "secret/region-name" :ticket "dl0.19" :base :deploy :expect :proceed :gap true
+   :change [[[:declaration :fields :z] {:epistemic-class :declarable :evidence-state :declared :value "slovakia-region"}]]
+   :why "akia inside a word is not a key"}
+  {:id "secret/aws-key-id" :ticket "dl0.19" :base :deploy :expect :refuse :hide "AKIAIOSFODNN7EXAMPLE"
+   :change [[[:declaration :fields :z] {:epistemic-class :declarable :evidence-state :declared :value "AKIAIOSFODNN7EXAMPLE"}]]
+   :why "a real key id still refuses"}
+  {:id "secret/plain-mismatch-still-shown" :ticket "dl0.17" :base :deploy :expect :refuse
+   :change [[[:bundle :extracted :live-install-table :value] {"app.service" "sha256:v0"}]]
+   :why "hiding secrets must not stop ordinary mismatches from refusing"}]}

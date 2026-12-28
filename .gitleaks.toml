@@ -1,0 +1,13 @@
+# Gitleaks: default rules + one allowlist for synthetic corpus fixtures.
+#
+# checker/tests/fixtures/verdict_cases.edn is the verdict corpus (campanas-dl0.16):
+# its secret/* cases intentionally carry fake secret-shaped material
+# (ghp_FAKEFAKE, curl Authorization headers) as test data — that is what the
+# corpus measures (dl0.17 emission redaction, dl0.18 detection widening,
+# dl0.19 adoption patterns). Synthetic by design; no real credentials.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "verdict-corpus fixture: synthetic secret test data"
+paths = '''^checker/tests/fixtures/verdict_cases\.edn$'''
