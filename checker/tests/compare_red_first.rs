@@ -20,8 +20,8 @@ use campanas_checker::value::{k, map, set, vec, Value};
 /// Two admission machines; the declaration below gates a flip through them.
 fn table_text() -> String {
     "{:machines {
-        :M-gate   {:kind :admission :outcomes #{:refused :green :red}}
-        :M-config {:kind :admission :outcomes #{:refused :matched :mismatched}}}}"
+        :M-gate   {:kind :admission :outcomes #{:refused :green :red} :passing [:green]}
+        :M-config {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}}}"
     .into()
 }
 

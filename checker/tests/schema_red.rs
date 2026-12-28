@@ -24,6 +24,7 @@ fn base_table() -> Value {
                             k("outcomes"),
                             set(vec![k("refused"), k("green"), k("red")]),
                         ),
+                        (k("passing"), vec(vec![k("green")])),
                     ]),
                 ),
                 (
@@ -34,6 +35,7 @@ fn base_table() -> Value {
                             k("outcomes"),
                             set(vec![k("refused"), k("matched"), k("mismatched")]),
                         ),
+                        (k("passing"), vec(vec![k("matched")])),
                     ]),
                 ),
                 (
@@ -44,6 +46,7 @@ fn base_table() -> Value {
                             k("outcomes"),
                             set(vec![k("refused"), k("applied"), k("noop")]),
                         ),
+                        (k("passing"), vec(vec![k("applied")])),
                     ]),
                 ),
             ]),
@@ -447,9 +450,11 @@ fn default_record_non_bool_flag_refused() {
 /// Presence refusal — never a silent pass, never a bootstrap trap.
 #[test]
 fn declared_empty_machine_reference_refused() {
+    // C6 shape: a declared-empty machine carries an EMPTY outcome set —
+    // :refused alongside :declared-empty was never the honest fixture.
     let trust_def = map(vec![
         (k("kind"), k("admission")),
-        (k("outcomes"), set(vec![k("refused")])),
+        (k("outcomes"), set(vec![])),
         (k("declared-empty"), Value::Bool(true)),
     ]);
     let table = validate_table(&rewrite_machine(base_table(), "M-trust", trust_def)).expect("table validates");
@@ -882,6 +887,7 @@ fn record_machine() -> Value {
         (k("kind"), k("admission")),
         (k("outcomes"), set(vec![k("slot-open"), k("appended")])),
         (k("requires-operator"), Value::Bool(true)),
+        (k("passing"), vec(vec![k("slot-open")])),
     ])
 }
 

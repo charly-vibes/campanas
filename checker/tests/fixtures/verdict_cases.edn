@@ -24,7 +24,7 @@
 ;;            marks, or a :needs wake-up changing the denominators.
 
 {:baseline {:date "2026-12-28" :commit "56e0b5d66c"
-            :false-proceeds 40 :should-refuse 57
+            :false-proceeds 36 :should-refuse 57
             :leaks 2
             :false-refusals 3 :should-proceed 16
             :pending 3}
@@ -115,19 +115,19 @@
   {:id "base/rollback"  :base :rollback  :change [] :expect :proceed :why "a drilled rollback proceeds"}
 
   ;; --- 1 state: only a machine's passing states satisfy a :state clause ----
-  {:id "state/gate-red" :ticket "campanas-dm3" :base :deploy :expect :refuse :gap true
+  {:id "state/gate-red" :ticket "campanas-dm3" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 0 :state] :red]
             [[:bundle :machines :M-gate :state] :red]]
    :why "requiring a red gate is not a gate"}
-  {:id "state/gate-only-declared" :ticket "campanas-8ez" :base :deploy :expect :refuse :gap true
+  {:id "state/gate-only-declared" :ticket "campanas-8ez" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 0 :state] :declared]
             [[:bundle :machines :M-gate :state] :declared]]
    :why "a gate that was only declared has not run"}
-  {:id "state/credential-expired" :ticket "campanas-15w" :base :deploy :expect :refuse :gap true
+  {:id "state/credential-expired" :ticket "campanas-15w" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 2 :state] :expired-refused]
             [[:bundle :machines :M-credential :state] :expired-refused]]
    :why "an expired credential never admits a deploy"}
-  {:id "state/verify-fail" :ticket "campanas-c81" :base :rollback :expect :refuse :gap true
+  {:id "state/verify-fail" :ticket "campanas-c81" :base :rollback :expect :refuse
    :change [[[:declaration :barriers :verify :preconditions 0 :state] :fail]
             [[:bundle :machines :M-verify :state] :fail]]
    :why "the check after a restore must pass, not fail"}

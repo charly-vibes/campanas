@@ -98,6 +98,19 @@ pub struct MachineDef {
     /// marks M-install.
     pub requires_constraints: bool,
 
+    /// State family (campanas-4y0): only a machine's PASSING states satisfy
+    /// a `:state` clause — observing a failed state does not satisfy the
+    /// gate. Table-declared per machine in the machine's own vocabulary
+    /// (explicit inheritance: by-name defaulting breaks on adopter
+    /// vocabulary drift); a subset of `:outcomes`.
+    pub passing: Vec<Sym>,
+
+    /// Failure states admissible ONLY as a documented reason: keyed by
+    /// operation kind (`:rollback` may observe `M-verify :fail` as the
+    /// documented reason it rolls back). Satisfiable only when the
+    /// declaration carries a non-nil `:reason` field.
+    pub reason_ok: std::collections::BTreeMap<String, Vec<Sym>>,
+
     // P1 (deferred, RO5U-002): `states` and transition guards land here when
     // barrier evaluation arrives; precondition `:state` membership is then
     // validated against `states`. Until then `:state` is unvalidated.
@@ -264,7 +277,7 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
                 // nothing behind them can succeed or fail.
                 table.machines.insert(
                     id.clone(),
-                    MachineDef { kind, outcomes: collected, declared_empty: true, requires_operator, requires_constraints },
+                    MachineDef { kind, outcomes: collected, declared_empty: true, requires_operator, requires_constraints, passing: Vec::new(), reason_ok: Default::default() },
                 );
                 continue;
             }
@@ -273,9 +286,92 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
                 id.name
             )));
         }
+        // State family (campanas-4y0): the passing subset is REQUIRED — a
+        // table without it leaves every state clause unevaluable, and the
+        // failure-open default (all outcomes) is what allowed red gates to
+        // satisfy gate clauses. Subset of :outcomes, non-empty.
+        let passing = match def.get("passing") {
+            None => {
+                return Err(Refusal::presence(def, format!(
+                    "machine {}: missing :passing — only a machine's passing states satisfy a :state clause; declare the passing subset of :outcomes (campanas-4y0)",
+                    id.name
+                )))
+            }
+            Some(pv) => {
+                let entries: Vec<&Value> = match &pv.kind {
+                    ValueKind::Set(s) => s.iter().collect(),
+                    ValueKind::Vector(s) => s.iter().collect(),
+                    _ => {
+                        return Err(Refusal::presence(pv, format!(
+                            "machine {}: :passing must be a vector or set of outcome states",
+                            id.name
+                        )))
+                    }
+                };
+                let mut ps = Vec::new();
+                for x in entries {
+                    let sym = x.as_sym().ok_or_else(|| Refusal::presence(x, format!(
+                        "machine {}: :passing entry {} is not a symbol/keyword",
+                        id.name,
+                        short(x)
+                    )))?;
+                    if !collected.iter().any(|o| o.name == sym.name) {
+                        return Err(Refusal::presence(x, format!(
+                            "machine {}: :passing state :{} is not in :outcomes (a passing state the machine cannot hold is a table defect)",
+                            id.name, sym.name
+                        )));
+                    }
+                    ps.push(sym.clone());
+                }
+                if ps.is_empty() {
+                    return Err(Refusal::presence(pv, format!(
+                        "machine {}: empty :passing — no :state clause could ever be satisfied (fail-closed)",
+                        id.name
+                    )));
+                }
+                ps
+            }
+        };
+        let mut reason_ok: std::collections::BTreeMap<String, Vec<Sym>> = Default::default();
+        if let Some(ro) = def.get("reason-ok-by-op") {
+            let ops = ro.as_map().ok_or_else(|| Refusal::presence(ro, format!(
+                "machine {}: :reason-ok-by-op must be a map of operation kind to failure states",
+                id.name
+            )))?;
+            for (op, states) in ops {
+                let op = op.as_sym().map(|s| s.name.clone()).ok_or_else(|| Refusal::presence(op, format!(
+                    "machine {}: :reason-ok-by-op keys must be operation kinds",
+                    id.name
+                )))?;
+                let entries: Vec<&Value> = match &states.kind {
+                    ValueKind::Set(s) => s.iter().collect(),
+                    ValueKind::Vector(s) => s.iter().collect(),
+                    _ => return Err(Refusal::presence(states, format!(
+                        "machine {}: :reason-ok-by-op :{} must be a vector or set of outcome states",
+                        id.name, op
+                    ))),
+                };
+                let mut list = Vec::new();
+                for x in entries {
+                    let sym = x.as_sym().ok_or_else(|| Refusal::presence(x, format!(
+                        "machine {}: :reason-ok-by-op :{} entry {} is not a symbol/keyword",
+                        id.name, op,
+                        short(x)
+                    )))?;
+                    if !collected.iter().any(|o| o.name == sym.name) {
+                        return Err(Refusal::presence(x, format!(
+                            "machine {}: :reason-ok-by-op :{} state :{} is not in :outcomes",
+                            id.name, op, sym.name
+                        )));
+                    }
+                    list.push(sym.clone());
+                }
+                reason_ok.insert(op, list);
+            }
+        }
         table.machines.insert(
             id.clone(),
-            MachineDef { kind, outcomes: collected, declared_empty, requires_operator, requires_constraints },
+            MachineDef { kind, outcomes: collected, declared_empty, requires_operator, requires_constraints, passing, reason_ok },
         );
     }
     Ok(table)
@@ -302,9 +398,23 @@ fn exact_true_flag(def: &Value, key: &str, machine: &str) -> Result<bool, Refusa
 pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
     closed_keys(d, &["operation", "fields", "barriers"], "declaration")?;
     validate_operation(d)?;
+    let op_kind = d
+        .get("operation")
+        .and_then(|o| o.get("kind"))
+        .and_then(|k| k.as_sym())
+        .map(|s| s.name.clone())
+        .unwrap_or_else(|| "?".into());
+    // The documented-reason exception (state/rollback-because-live-fails): a
+    // machine's failure state on an operation is admissible only when the
+    // declaration carries a non-nil :reason field — a failing release is a
+    // valid reason to roll back, never a valid thing to gate on silently.
+    let has_reason = d
+        .get("fields")
+        .and_then(|f| f.get("reason"))
+        .is_some_and(|r| !matches!(r.kind, ValueKind::Nil));
     validate_fields(d)?;
     validate_flip_tool_pin(d)?;
-    validate_barriers(d, t)?;
+    validate_barriers(d, t, &op_kind, has_reason)?;
     validate_operator_identity(d, t)?;
     Ok(())
 }
@@ -447,7 +557,7 @@ fn validate_default_record(name: &str, spec: &Value) -> Result<(), Refusal> {
 /// P1 (deferred, RO5U-003): required-barrier derivation per operation
 /// kind/risk class lands with the checker; an empty :barriers map passes
 /// at schema level today by design.
-fn validate_barriers(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
+fn validate_barriers(d: &Value, t: &MachineTable, op_kind: &str, has_reason: bool) -> Result<(), Refusal> {
     let barriers = d
         .get("barriers")
         .and_then(|b| b.as_map())
@@ -458,7 +568,7 @@ fn validate_barriers(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
         validate_barrier_kind(name, barrier)?;
         let pre = barrier_preconditions(name, barrier)?;
         for (i, p) in pre.iter().enumerate() {
-            validate_precondition(name, i, p, t)?;
+            validate_precondition(name, i, p, t, op_kind, has_reason)?;
         }
     }
     Ok(())
@@ -486,7 +596,14 @@ fn barrier_preconditions<'a>(name: &str, barrier: &'a Value) -> Result<&'a [Valu
     Ok(pre)
 }
 
-fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> Result<(), Refusal> {
+fn validate_precondition(
+    name: &str,
+    i: usize,
+    p: &Value,
+    t: &MachineTable,
+    op_kind: &str,
+    has_reason: bool,
+) -> Result<(), Refusal> {
     let machine = p
         .get("machine")
         .and_then(|m| m.as_sym())
@@ -522,6 +639,31 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
                         "barrier {} precondition {}: :state :{} is not in {}'s outcome vocabulary ({}) — the precondition can never be met (inv-3)",
                         name, i, st.name, machine.name, vocab.join(" ")
                     )));
+                }
+                // State family (campanas-4y0): vocabulary membership is not
+                // enough — only a PASSING state satisfies a :state clause.
+                // A failure state is admissible only when the operation kind
+                // declares it reason-ok AND the declaration documents the
+                // reason (:reason field).
+                if !d.passing.iter().any(|o| o.name == st.name) {
+                    let reason_ok = d
+                        .reason_ok
+                        .get(op_kind)
+                        .is_some_and(|states| states.iter().any(|o| o.name == st.name));
+                    let pass_list: Vec<String> =
+                        d.passing.iter().map(|o| format!(":{}", o.name)).collect();
+                    if reason_ok && !has_reason {
+                        return Err(Refusal::presence(p, format!(
+                            "inv-3 (machine {}): barrier {} precondition {} — :state :{} is {}'s failure state on :{} operations; it is admissible only as a documented reason (a non-nil :reason field) — the check after a restore must pass, not fail",
+                            machine.name, name, i, st.name, machine.name, op_kind
+                        )));
+                    }
+                    if !reason_ok {
+                        return Err(Refusal::presence(p, format!(
+                            "inv-3 (machine {}): barrier {} precondition {} — :state :{} is not a passing state of {} for :{} operations (passing: {}) — observing a failed state does not satisfy the gate",
+                            machine.name, name, i, st.name, machine.name, op_kind, pass_list.join(" ")
+                        )));
+                    }
                 }
             }
         }

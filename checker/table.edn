@@ -22,24 +22,47 @@
 ;; 2026-12-03) with their predicate classes — the fixture index in design
 ;; §Red→green is the normative mapping.
 
+;; State family (campanas-4y0): every machine declares its PASSING states —
+;; the subset of :outcomes that satisfies a :state clause. Observing a failed
+;; state does not satisfy the gate. :reason-ok-by-op names failure states
+;; admissible only as a documented reason (:reason field): M-verify :fail on
+;; a rollback is the documented reason the rollback happens, never a thing to
+;; gate on silently. Passing subsets are explicit per machine — by-name
+;; defaulting breaks on adopter vocabulary drift (bogart says :passed,
+;; canonical says :pass).
 {:machines
- {:M-version    {:kind :admission :outcomes #{:declared :derived :frozen}}
-  :M-build      {:kind :admission :outcomes #{:clean-tree :built :digest-stamped}}
-  :M-gate       {:kind :admission :outcomes #{:declared :report :required :green :red}}
-  :M-config     {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table}}
-  :M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused}}
-  :M-publish    {:kind :admission :outcomes #{:order-resolved :dry-run :published :post-verified :mirrored}}
-  :M-install    {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true}
-  :M-flip       {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
-  :M-verify     {:kind :admission :outcomes #{:pass :fail}}
-  :M-record     {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true}
-  :M-restore    {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
-  :M-migration  {:kind :admission :outcomes #{:compat-proven :expanded :backfilled :contracted}}
-  :M-exposure   {:kind :exposure  :outcomes #{:unexposed :canary :ring-N :ramping :paused :promoted :halted :rolled-back}}
-  :M-consumer   {:kind :admission :outcomes #{:contract-window-declared :verified}}
+ {:M-version    {:kind :admission :outcomes #{:declared :derived :frozen}
+                 :passing [:declared :derived :frozen]}
+  :M-build      {:kind :admission :outcomes #{:clean-tree :built :digest-stamped}
+                 :passing [:clean-tree :built :digest-stamped]}
+  :M-gate       {:kind :admission :outcomes #{:declared :report :required :green :red}
+                 :passing [:green]}
+  :M-config     {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table}
+                 :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused}
+                 :passing [:fresh-at-start :fresh-at-publish]}
+  :M-publish    {:kind :admission :outcomes #{:order-resolved :dry-run :published :post-verified :mirrored}
+                 :passing [:order-resolved :dry-run :published :post-verified :mirrored]}
+  :M-install    {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true
+                 :passing [:staged :installed :activated]}
+  :M-flip       {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}
+                 :passing [:never-live :staged-first :base-verified]}
+  :M-verify     {:kind :admission :outcomes #{:pass :fail}
+                 :passing [:pass] :reason-ok-by-op {:rollback [:fail]}}
+  :M-record     {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true
+                 :passing [:slot-open]}
+  :M-restore    {:kind :admission :outcomes #{:previous-release-known :restored :verified}
+                 :passing [:previous-release-known :restored :verified]}
+  :M-migration  {:kind :admission :outcomes #{:compat-proven :expanded :backfilled :contracted}
+                 :passing [:compat-proven :expanded :backfilled :contracted]}
+  :M-exposure   {:kind :exposure  :outcomes #{:unexposed :canary :ring-N :ramping :paused :promoted :halted :rolled-back}
+                 :passing [:unexposed :canary :ring-N :ramping :paused :promoted]}
+  :M-consumer   {:kind :admission :outcomes #{:contract-window-declared :verified}
+                 :passing [:contract-window-declared :verified]}
   :M-trust      {:kind :admission :outcomes #{} :declared-empty true}
   :M-target     {:kind :admission :outcomes #{} :declared-empty true}
-  :M-docs       {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}
+  :M-docs       {:kind :admission :outcomes #{:generated-from-probe :stale-detected}
+                 :passing [:generated-from-probe]}}
 
  :invariants
  [{:id "inv-1"  :predicate :enforcement   :name "refusal before mutation"}

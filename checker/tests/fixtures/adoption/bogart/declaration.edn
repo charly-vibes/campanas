@@ -13,7 +13,11 @@
            "deploy/surfaces.edn" "sha256:surfaces-v1"
            "deploy/reads.edn" "sha256:reads-v1"}}
   :attempt-id {:epistemic-class :decided :evidence-state :declared
-               :value "attempt-3"}}
+               :value "attempt-3"}
+  ;; R6 (state family, DISPOSITION.md row 1): gating :requires-operator
+  ;; M-record writes the attempt record — the record carries who ran it.
+  :principal    {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+  :session-kind {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
  :barriers
  {:flip
   {:kind :locked
@@ -22,5 +26,6 @@
     {:machine :M-config :predicate :consistency
      :declared :install-digest :extracted :live-install-table}
     {:machine :M-verify :predicate :feasibility :wait :pinned-healthz-read
+     :expect "healthz 200"
      :bounds {:max-wait "PT2M" :on-expiry :refuse}}
     {:machine :M-record :predicate :presence :field :attempt-id}]}}}

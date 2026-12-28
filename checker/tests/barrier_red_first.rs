@@ -27,13 +27,13 @@ use campanas_checker::verdict::{EvidenceState, Verdict};
 /// M-flip carries the C1 bootstrap vocabulary (:never-live → :staged-first).
 fn table_text() -> String {
     "{:machines {
-        :M-gate     {:kind :admission :outcomes #{:refused :green :red}}
-        :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched}}
-        :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
-        :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true}
-        :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended}}
-        :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
-        :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}"
+        :M-gate     {:kind :admission :outcomes #{:refused :green :red} :passing [:green]}
+        :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}
+        :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
+        :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true :passing [:staged :installed :activated]}
+        :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended} :passing [:slot-open]}
+        :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}
+        :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected} :passing [:generated-from-probe]}}}"
     .into()
 }
 
@@ -253,12 +253,17 @@ fn rehearsal_forbids_flip_barrier() {
 
 #[test]
 fn bootstrap_gating_on_post_live_state_refuses() {
-    let text = decl(
+    // State family (campanas-4y0): :flipped is not a passing state of M-flip,
+    // so the schema refuses before inv-9's compare-time check could fire —
+    // the passing-set rule subsumes the bootstrap post-live gate. The
+    // refusal happens; the layer moved (DISPOSITION.md, barrier suite).
+    let d = parse_decl(&decl(
         "bootstrap",
         &locked("{:machine :M-flip :state :flipped :predicate :non-empty-set :field :gate-set}"),
-    );
-    let r = expect_refuse(check(&text, &good_bundle()), "bootstrap gating post-live state");
-    assert!(r.invariant_id == "inv-9", "{}", r.detail);
+    ));
+    let r = validate_declaration(&d, &table())
+        .expect_err("bootstrap gating a post-live state refuses at schema");
+    assert!(r.detail.contains("not a passing state of M-flip"), "{}", r.detail);
 }
 
 #[test]

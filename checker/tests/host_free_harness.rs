@@ -196,13 +196,13 @@ fn check_args(table: &str, decl: &str, bundle: &str) -> Vec<String> {
 // --- fixtures (the green vocabulary of barrier_red_first.rs) -------------------
 
 const TABLE: &str = "{:machines {
-    :M-gate     {:kind :admission :outcomes #{:refused :green :red}}
-    :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched}}
-    :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
-    :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true}
-    :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended}}
-    :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
-    :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}";
+    :M-gate     {:kind :admission :outcomes #{:refused :green :red} :passing [:green]}
+    :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}
+    :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
+    :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true :passing [:staged :installed :activated]}
+    :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended} :passing [:slot-open]}
+    :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}
+    :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected} :passing [:generated-from-probe]}}}";
 
 /// Shared field block: values deliberately distinct so mismatches are
 /// visible per test (verbatim semantics of barrier_red_first.rs FIELDS).
@@ -426,6 +426,10 @@ fn inv8_duplicate_attempt_id_refuses_before_mutation() {
 
 #[test]
 fn inv9_bootstrap_post_live_state_refuses_before_mutation() {
+    // State family (campanas-4y0): :flipped is not a passing state of M-flip,
+    // so the schema refusal (inv-3, no machine — it is a table/declaration
+    // shape defect) fires before inv-9's compare-time check could. The
+    // refusal happens; the layer moved (DISPOSITION.md, harness suite).
     let h = Harness::new("inv9");
     let decl = decl(
         "bootstrap",
@@ -434,7 +438,7 @@ fn inv9_bootstrap_post_live_state_refuses_before_mutation() {
     );
     let args = check_args(&h.write("t.edn", TABLE), &h.write("d.edn", &decl), &h.write("b.edn", &good_bundle()));
     let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    h.refuse(&args, ":M-flip", "inv-9", "presence", "declared", &["inv-9", "M-flip", ":flipped"], "inv-9");
+    h.refuse(&args, "nil", "schema", "presence", "unknown", &["not a passing state of M-flip", ":flipped"], "inv-9 via inv-3");
     h.cleanup();
 }
 

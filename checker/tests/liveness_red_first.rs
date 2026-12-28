@@ -215,8 +215,8 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "c1-rollback-proceeds",
         "C1 operation kinds",
         r#"{:machines
- {:M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified}}
-  :M-verify {:kind :admission :outcomes #{:pass :fail}}}}"#,
+ {:M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}
+  :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}}}"#,
         r#"{:operation {:kind :rollback :risk-class :high}
  :fields
  {:drill-evidence {:epistemic-class :declarable :evidence-state :verified
@@ -248,7 +248,7 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "c2-freshness-window-proceeds",
         "C2 typed bounds",
         r#"{:machines
- {:M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused}}}}"#,
+ {:M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused} :passing [:fresh-at-start :fresh-at-publish]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:credential-freshness {:epistemic-class :extractable :evidence-state :extracted
@@ -274,7 +274,7 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "c3-relation-superset-proceeds",
         "C3 set-relation qualifier",
         r#"{:machines
- {:M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table}}}}"#,
+ {:M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:required-configs {:epistemic-class :declarable :evidence-state :declared
@@ -303,7 +303,7 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "c4-enforcement-propagation-proceeds",
         "C4 enforcement propagation",
         r#"{:machines
- {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red}}}}"#,
+ {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:gate-propagation {:epistemic-class :declarable :evidence-state :declared
@@ -331,7 +331,7 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "c5-default-safety-record-proceeds",
         "C5 default-safety record",
         r#"{:machines
- {:M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified}}}}"#,
+ {:M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}}}"#,
         r#"{:operation {:kind :rehearsal :risk-class :low}
  :fields
  {:drill-evidence {:epistemic-class :extractable :evidence-state :unknown
@@ -361,7 +361,7 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "c6-declared-empty-untouched-proceeds",
         "C6 declared-empty machines",
         r#"{:machines
- {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red}}
+ {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
   :M-trust {:kind :admission :outcomes #{} :declared-empty true}
   :M-target {:kind :admission :outcomes #{} :declared-empty true}}}"#,
         r#"{:operation {:kind :deploy :risk-class :low}
@@ -386,7 +386,7 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "default-safety-authz-identifiers-proceeds",
         "default-safety safe-default",
         r#"{:machines
- {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red}}}}"#,
+ {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:principal {:epistemic-class :observable :evidence-state :unknown
@@ -417,10 +417,10 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "locked-flip-proceeds",
         "locked proceed shape",
         r#"{:machines
- {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red}}
-  :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table}}
-  :M-verify {:kind :admission :outcomes #{:pass :fail}}
-  :M-record {:kind :admission :outcomes #{:slot-open :appended}}}}"#,
+ {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
+  :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-record {:kind :admission :outcomes #{:slot-open :appended} :passing [:slot-open]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:gate-set {:epistemic-class :declarable :evidence-state :declared
@@ -462,9 +462,9 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
         "unlockable-join-proceeds",
         "unlockable proceed shape",
         r#"{:machines
- {:M-flip {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}
-  :M-verify {:kind :admission :outcomes #{:pass :fail}}
-  :M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified}}}}"#,
+ {:M-flip {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
+  :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:post-join-digest {:epistemic-class :extractable :evidence-state :verified

@@ -45,8 +45,8 @@ fn run(args: &[&str]) -> (i32, String, String) {
 }
 
 const TABLE: &str = "{:machines {
-  :M-gate   {:kind :admission :outcomes #{:refused :green :red}}
-  :M-config {:kind :admission :outcomes #{:refused :matched :mismatched}}}}";
+  :M-gate   {:kind :admission :outcomes #{:refused :green :red} :passing [:green]}
+  :M-config {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}}}";
 
 /// Minimal deploy: gate green + non-empty gate set. No bundle needed.
 const DECL_PROCEED: &str = "{:operation {:kind :deploy :risk-class :high}

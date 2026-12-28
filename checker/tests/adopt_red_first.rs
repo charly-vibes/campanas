@@ -29,11 +29,13 @@
 use campanas_checker::schema::{validate_declaration, validate_table};
 use campanas_checker::value::{k, map, set, vec, Value};
 
-/// One admission machine with a closed outcome set.
-fn admission(outcomes: &[&str]) -> Value {
+/// One admission machine with a closed outcome set and its passing subset
+/// (state family: only passing states satisfy a :state clause).
+fn admission(outcomes: &[&str], passing: &[&str]) -> Value {
     map(vec![
         (k("kind"), k("admission")),
         (k("outcomes"), set(outcomes.iter().map(|s| k(s)).collect())),
+        (k("passing"), vec(passing.iter().map(|s| k(s)).collect())),
     ])
 }
 
@@ -53,13 +55,13 @@ fn bogart_table() -> Value {
     map(vec![(
         k("machines"),
         map(vec![
-            (k("M-build"), admission(&["refused", "built"])),
-            (k("M-gate"), admission(&["refused", "green", "red"])),
-            (k("M-config"), admission(&["refused", "matched", "mismatched"])),
-            (k("M-install"), admission(&["refused", "installed", "activated"])),
-            (k("M-flip"), admission(&["refused", "applied", "noop"])),
-            (k("M-verify"), admission(&["refused", "passed", "failed"])),
-            (k("M-record"), admission(&["refused", "appended"])),
+            (k("M-build"), admission(&["refused", "built"], &["built"])),
+            (k("M-gate"), admission(&["refused", "green", "red"], &["green"])),
+            (k("M-config"), admission(&["refused", "matched", "mismatched"], &["matched"])),
+            (k("M-install"), admission(&["refused", "installed", "activated"], &["installed", "activated"])),
+            (k("M-flip"), admission(&["refused", "applied", "noop"], &["applied"])),
+            (k("M-verify"), admission(&["refused", "passed", "failed"], &["passed"])),
+            (k("M-record"), admission(&["refused", "appended"], &["appended"])),
             (k("M-docs"), declared_empty()),
         ]),
     )])
@@ -143,11 +145,11 @@ fn vandelay_table() -> Value {
     map(vec![(
         k("machines"),
         map(vec![
-            (k("M-install"), admission(&["refused", "installed", "activated"])),
-            (k("M-config"), admission(&["refused", "matched", "mismatched"])),
-            (k("M-flip"), admission(&["refused", "base-verified", "applied", "noop"])),
-            (k("M-verify"), admission(&["refused", "passed", "failed"])),
-            (k("M-record"), admission(&["refused", "appended"])),
+            (k("M-install"), admission(&["refused", "installed", "activated"], &["installed", "activated"])),
+            (k("M-config"), admission(&["refused", "matched", "mismatched"], &["matched"])),
+            (k("M-flip"), admission(&["refused", "base-verified", "applied", "noop"], &["base-verified", "applied"])),
+            (k("M-verify"), admission(&["refused", "passed", "failed"], &["passed"])),
+            (k("M-record"), admission(&["refused", "appended"], &["appended"])),
             (k("M-docs"), declared_empty()),
         ]),
     )])
@@ -289,7 +291,7 @@ use campanas_checker::verdict::Verdict;
 /// D1 table: M-flip with the C1 bootstrap vocabulary.
 fn d1_table_text() -> String {
     "{:machines {
-        :M-flip   {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop}}}}"
+        :M-flip   {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}}}"
     .into()
 }
 
@@ -353,7 +355,7 @@ fn d1_bootstrap_path_declared_and_enforced_proceeds() {
 /// E3 table variant: M-docs carries a real probe (no longer declared-empty).
 fn e3_table_text() -> String {
     "{:machines {
-        :M-docs {:kind :admission :outcomes #{:generated-from-probe :stale-detected}}}}"
+        :M-docs {:kind :admission :outcomes #{:generated-from-probe :stale-detected} :passing [:generated-from-probe]}}}"
     .into()
 }
 
