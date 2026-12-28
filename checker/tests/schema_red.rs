@@ -289,6 +289,8 @@ fn wait_with_valid_bounds_passes() {
         (k("machine"), k("M-flip")),
         (k("predicate"), k("feasibility")),
         (k("wait"), k("lock-held")),
+        // dl0.12: feasibility carries its declared expectation.
+        (k("expect"), Value::Str("healthz 200".into())),
         (
             k("bounds"),
             map(vec![(k("max-wait"), Value::Str("PT5M".into())), (k("on-expiry"), k("refuse"))]),

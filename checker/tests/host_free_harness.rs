@@ -342,7 +342,7 @@ fn inv4_unevidenced_bounded_read_refuses_before_mutation() {
     let decl = decl(
         "deploy",
         FIELDS,
-        &locked("{:machine :M-gate :state :green :predicate :feasibility :wait :pinned-healthz-read :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}"),
+        &locked("{:machine :M-gate :state :green :predicate :feasibility :wait :pinned-healthz-read :expect \"healthz 200\" :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}"),
     );
     let args = check_args(&h.write("t.edn", TABLE), &h.write("d.edn", &decl), &h.write("b.edn", &good_bundle()));
     let args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();

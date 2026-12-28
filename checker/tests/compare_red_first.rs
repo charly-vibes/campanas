@@ -199,6 +199,7 @@ fn feasibility_missing_surface_refuses_in_p2() {
           :barriers {:flip {:kind :locked
             :preconditions [{:machine :M-gate :state :green :predicate :feasibility
                              :wait :pinned-healthz-read
+                             :expect \"healthz 200\"
                              :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}]}}}",
     )
     .unwrap();

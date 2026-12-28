@@ -856,6 +856,17 @@ fn validate_companions(name: &str, i: usize, p: &Value, class: PredicateClass) -
                 )));
             }
         }
+        PredicateClass::Feasibility => {
+            // Value family (dl0.12): a feasibility check without :expect is
+            // a presence — the old rule called a failed read feasible
+            // because the read happened at all.
+            if p.get("expect").and_then(|e| e.as_str()).is_none() {
+                return Err(Refusal::presence(p, format!(
+                    "barrier {} precondition {}: :feasibility requires :expect (a string the observed read must contain — a known read alone does not assert feasibility)",
+                    name, i
+                )));
+            }
+        }
         PredicateClass::Consistency => {
             if p.get("declared").is_none() {
                 return Err(Refusal::presence(p, format!(
@@ -953,6 +964,15 @@ fn validate_relation(name: &str, i: usize, p: &Value, class: PredicateClass) -> 
 /// refuse — silently ignoring a meaningful key is the failure-open
 /// direction.
 fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateClass) -> Result<(), Refusal> {
+    // Value family (dl0.12): :expect is the feasibility expectation — on
+    // any other class it would be silently ignored, the failure-open
+    // direction.
+    if class != PredicateClass::Feasibility && p.get("expect").is_some() {
+        return Err(Refusal::presence(p, format!(
+            "barrier {} precondition {}: :expect only applies to :feasibility predicates",
+            name, i
+        )));
+    }
     if let Some(sa) = p.get("stale-after") {
         if class != PredicateClass::Freshness {
             return Err(Refusal::presence(sa, format!(

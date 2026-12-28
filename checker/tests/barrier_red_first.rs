@@ -721,9 +721,11 @@ fn relation_absent_defaults_to_equal() {
 
 #[test]
 fn feasibility_known_wait_surface_proceeds() {
+    // dl0.12: the known read must also satisfy the declared :expect — the
+    // bundle's "live" contains it, so the check proceeds.
     let d = decl(
         "deploy",
-        &locked("{:machine :M-gate :state :green :predicate :feasibility :wait :credential-liveness :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}"),
+        &locked("{:machine :M-gate :state :green :predicate :feasibility :wait :credential-liveness :expect \"live\" :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}"),
     );
     expect_proceed(check(&d, &good_bundle()), "bounded read evidenced");
 }
@@ -732,7 +734,7 @@ fn feasibility_known_wait_surface_proceeds() {
 fn feasibility_missing_wait_surface_refuses() {
     let d = decl(
         "deploy",
-        &locked("{:machine :M-gate :state :green :predicate :feasibility :wait :pinned-healthz-read :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}"),
+        &locked("{:machine :M-gate :state :green :predicate :feasibility :wait :pinned-healthz-read :expect \"healthz 200\" :bounds {:max-wait \"PT2M\" :on-expiry :refuse}}"),
     );
     let r = expect_refuse(check(&d, &good_bundle()), "unevidenced bounded read");
     assert_eq!(r.predicate_class, PredicateClass::Feasibility);

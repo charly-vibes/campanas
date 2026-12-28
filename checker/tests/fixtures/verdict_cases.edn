@@ -24,9 +24,9 @@
 ;;            marks, or a :needs wake-up changing the denominators.
 
 {:baseline {:date "2026-12-28" :commit "56e0b5d66c"
-            :false-proceeds 12 :should-refuse 57
+            :false-proceeds 8 :should-refuse 57
             :leaks 2
-            :false-refusals 3 :should-proceed 16
+            :false-refusals 1 :should-proceed 16
             :pending 3}
  :bases
  {:deploy
@@ -259,19 +259,19 @@
    :why "a five-minute-old bundle is fine"}
 
   ;; --- 5 observed value: seeing a check fail is not passing it -------------
-  {:id "value/health-503" :ticket "dl0.12" :base :deploy :expect :refuse :gap true
+  {:id "value/health-503" :ticket "dl0.12" :base :deploy :expect :refuse
    :change [[[:bundle :extracted :healthz :value] "healthz 503"]]
    :why "the read happened and it failed"}
-  {:id "value/health-no-expectation" :ticket "dl0.12" :base :deploy :expect :refuse :gap true
+  {:id "value/health-no-expectation" :ticket "dl0.12" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 3 :expect] :case/remove]]
    :why "a read with no expected value cannot pass or fail"}
-  {:id "value/exclusive-scalar-in-set" :ticket "dl0.13" :base :deploy :expect :refuse :gap true
+  {:id "value/exclusive-scalar-in-set" :ticket "dl0.13" :base :deploy :expect :refuse
    :change [[[:declaration :fields :a] {:epistemic-class :declarable :evidence-state :declared :value "x"}]
             [[:bundle :extracted :b] {:evidence-state :known :value #{"x" "y"} :observed-at "2026-12-03T11:50:00Z"}]
             [[:declaration :barriers :flip :preconditions 8]
              {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :mutually-exclusive}]]
    :why "x is in the set"}
-  {:id "value/exclusive-set-has-scalar" :ticket "dl0.13" :base :deploy :expect :refuse :gap true
+  {:id "value/exclusive-set-has-scalar" :ticket "dl0.13" :base :deploy :expect :refuse
    :change [[[:declaration :fields :a] {:epistemic-class :declarable :evidence-state :declared :value #{"x" "y"}}]
             [[:bundle :extracted :b] {:evidence-state :known :value "x" :observed-at "2026-12-03T11:50:00Z"}]
             [[:declaration :barriers :flip :preconditions 8]
@@ -283,7 +283,7 @@
             [[:declaration :barriers :flip :preconditions 8]
              {:machine :M-config :predicate :consistency :declared :a :extracted :b :relation :mutually-exclusive}]]
    :why "z is not in the set"}
-  {:id "value/unique-distinct-maps" :ticket "dl0.21" :base :deploy :expect :proceed :gap true
+  {:id "value/unique-distinct-maps" :ticket "dl0.21" :base :deploy :expect :proceed
    :change [[[:bundle :extracted :b] {:evidence-state :known :value [{:id 1} {:id 2}] :observed-at "2026-12-03T11:50:00Z"}]
             [[:declaration :barriers :flip :preconditions 8]
              {:machine :M-config :predicate :consistency :declared :gate-set :extracted :b :relation :unique}]]
@@ -293,7 +293,7 @@
             [[:declaration :barriers :flip :preconditions 8]
              {:machine :M-config :predicate :consistency :declared :gate-set :extracted :b :relation :unique}]]
    :why "the same map twice is a duplicate"}
-  {:id "value/unique-namespaces" :ticket "dl0.21" :base :deploy :expect :proceed :gap true
+  {:id "value/unique-namespaces" :ticket "dl0.21" :base :deploy :expect :proceed
    :change [[[:bundle :extracted :b] {:evidence-state :known :value [:a/x :b/x] :observed-at "2026-12-03T11:50:00Z"}]
             [[:declaration :barriers :flip :preconditions 8]
              {:machine :M-config :predicate :consistency :declared :gate-set :extracted :b :relation :unique}]]

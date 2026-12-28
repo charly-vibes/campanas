@@ -1209,6 +1209,27 @@ fn eval_consistency(
                     ))
                 }
             }
+            // inv-15 is shape-general: collections overlap on shared entries,
+            // a SCALAR cannot overlap a collection unless it is one of the
+            // entries (value/mutually-exclusive-scalar-vs-collection).
+            (Some(items), None) | (None, Some(items)) => {
+                let scalar = if collection_items(declared).is_some() { extracted_value } else { declared };
+                if items.iter().any(|x| *x == scalar) {
+                    Err(refuse(machine_sym.clone(),
+                        "inv-15",
+                        PredicateClass::Consistency,
+                        EvidenceState::Contradicted,
+                        format!(
+                            "inv-15 (machine {}): barrier {} precondition {} — :mutually-exclusive violated, scalar {} is among the collection entries (R2: secret material and the published payload never co-occur)",
+                            machine, barrier, i, short(scalar)
+                        ),
+                        origin_declared(declared),
+                        record,
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
             _ => {
                 if declared == extracted_value {
                     Err(refuse(machine_sym.clone(),
@@ -1263,15 +1284,18 @@ fn eval_consistency(
         }
         "unique" => match collection_items(extracted_value) {
             Some(items) => {
-                let mut seen: Vec<String> = Vec::new();
+                // Structural equality, not the short() rendering: two
+                // distinct maps both render as "map", a keyword and a string
+                // can render alike — the distinctness contract is about the
+                // VALUES (value/unique-distinct-maps, value/unique-namespaces).
+                let mut seen: Vec<&Value> = Vec::new();
                 let mut dup: Option<String> = None;
                 for item in items {
-                    let key = short(item);
-                    if seen.contains(&key) {
-                        dup = Some(key);
+                    if seen.iter().any(|s| *s == item) {
+                        dup = Some(short(item));
                         break;
                     }
-                    seen.push(key);
+                    seen.push(item);
                 }
                 match dup {
                     Some(d) => Err(refuse(machine_sym.clone(),
@@ -1345,7 +1369,36 @@ fn eval_feasibility(
         ));
     };
     match entry.get("evidence-state").map(sym_name).as_deref() {
-        Some("known") => Ok(()),
+        Some("known") => {
+            // Value family (inv-4 feasibility, dl0.12): the read is known —
+            // now the DECLARED expectation decides. :expect is a substring
+            // assertion over the observed value: "healthz 200 ok" passes an
+            // expect of "healthz 200"; "healthz 503" fails it — the read
+            // happened and it failed, which is exactly what the old rule
+            // called feasible.
+            let nil = Value::Nil();
+            let observed = entry.get("value").unwrap_or(&nil);
+            if let Some(expect) = p.get("expect").and_then(|e| e.as_str()) {
+                let observed_inner = observed
+                    .as_str()
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| short(observed));
+                if !observed_inner.contains(expect) {
+                    return Err(refuse(machine_sym.clone(),
+                        "inv-4",
+                        PredicateClass::Feasibility,
+                        EvidenceState::Contradicted,
+                        format!(
+                            "inv-4 (machine {}): barrier {} precondition {} — bounded read {:?} observed {} which does not contain the declared expectation {:?} — the read happened and it failed",
+                            machine, barrier, i, wait, observed_inner, expect
+                        ),
+                        origin_extracted(entry),
+                        record,
+                    ));
+                }
+            }
+            Ok(())
+        }
         Some("unknown") => Err(refuse(machine_sym.clone(),
             "inv-4",
             PredicateClass::Feasibility,

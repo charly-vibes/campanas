@@ -141,6 +141,9 @@ fn bogart_declaration(kind: Value) -> Value {
                                 (k("machine"), k("M-verify")),
                                 (k("predicate"), k("feasibility")),
                                 (k("wait"), k("pinned-healthz-read")),
+                                // dl0.12: a known read alone does not assert
+                                // feasibility — the declared expectation does.
+                                (k("expect"), Value::Str("healthz 200".into())),
                                 (
                                     k("bounds"),
                                     map(vec![
