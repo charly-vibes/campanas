@@ -19,41 +19,79 @@ gates, config, publish, install, flip, verify, record, restore, docs) —
 synchronizing at declared barriers where every precondition is observable;
 refusal before any mutation; one append-only record per attempt.
 
-## Running the checker
+Status: **0.3.0** (see `CHANGELOG.md`). The semantics are pinned by the
+verdict corpus — 57 refusal + 16 proceed cases; the measured baseline is
+`{:false-proceeds 0 :should-refuse 59 :leaks 0 :false-refusals 0
+:should-proceed 17 :pending 0}` (211 tests + 1, run by the gate).
 
-Build: `cargo build --release -p campanas-checker` (binary at
-`target/release/campanas`).
+## Quickstart: your first refusal in two minutes
+
+Refusing before any mutation is the point — a refusal is a record, not an
+error. The repo ships a synthetic table + declaration (every host, path and
+digest made up), so you can produce one immediately:
 
 ```sh
-campanas check --table <table.edn> --declaration <decl.edn> [--extraction <bundle.edn>]
+just campanas-install          # release build → ~/.local/bin/campanas; prints campanas 0.3.0
+campanas check \
+  --table checker/tests/fixtures/adoption/bogart/table.edn \
+  --declaration checker/tests/fixtures/adoption/bogart/declaration.edn
 ```
 
-Three inputs: the **machine table** (machines + required checks — the
-canonical one ships as `checker/table.edn`), the **declaration** (the
-operation, its risk class, and the barriers it promises), and the
-**extraction bundle** (evidence observed on the host; absent = every
-surface unknown, which refuses fail-closed).
-
-Exit codes: `0` proceed, `1` refuse (the verdict is on stdout as EDN, one
-human-readable line on stderr), `2` usage error. A refusal always names the
-first unmet machine, the invariant, and the file:line of the offending
-value when it has a span:
+Exit code is `1`. stdout carries the verdict as EDN; stderr carries the
+human-readable line:
 
 ```
-(refuse {:first-unmet-machine :M-gate :invariant-id "inv-6" ...})
-machine M-gate: barrier flip precondition 0 — the gate ran but the declared
-propagation is not what enforces: declared string "lefthook pre-push ..."
-!= extracted string "exec-hook" (a print is not a gate) decl.edn:12
+(refuse {:first-unmet-machine :M-gate :invariant-id "inv-2" :predicate-class :presence ...})
+inv-2 (machine M-gate): barrier flip precondition 0 — no observed state for
+the machine in the bundle; the required state :green cannot be confirmed
+(fail-closed)
 ```
 
-Refusing before any mutation is the point: a refusal is a record, not an
-error.
+No extraction bundle was passed, so every surface is unknown — and unknown
+refuses fail-closed. Pass a bundle with `--extraction` to satisfy the
+barriers, or `--reference-time <RFC3339>` when the table declares a
+`:max-bundle-age` (the checker never reads a clock; the caller's declared
+"now" is the only time source).
+
+Exit codes: `0` proceed, `1` refuse, `2` usage error.
+
+<!-- synopsis:stamp begin -->
+```sh
+$ campanas --help
+campanas — admission-safety checker for deployment declarations
+
+usage:
+  campanas check [--table <path>] --declaration <path> [--extraction <path>]
+                 [--reference-time <RFC3339>]
+  campanas --help | --version
+
+inputs:
+  --table            machine table (default: the embedded canonical table,
+                     checker/table.edn at build time)
+  --declaration      the operation, its risk class and its barriers (required)
+  --extraction       evidence bundle observed on the host (optional: absent
+                     means every surface is unknown, which refuses fail-closed)
+  --reference-time   the caller's declared "now" (RFC3339); the only time
+                     input — the checker never reads a clock. Required where
+                     the table declares :max-bundle-age or a freshness
+                     precondition runs.
+
+exit codes: 0 proceed, 1 refuse (verdict on stdout as EDN, one human-readable
+line on stderr), 2 usage error. Refusing before any mutation is the point.
+```
+<!-- synopsis:stamp end -->
 
 ## Layout
 
 ```
+checker/                                       the checker crate (Rust)
+  table.edn                                    canonical machine table (embedded default)
+  tests/fixtures/adoption/                     synthetic adopter mirrors (quickstart inputs)
 docs/design/parallel-deployment-machines.md    the model draft (invariants + barriers)
+docs/design/machine-table-barrier-dsl.md       the machine-table + declaration DSL spec (v0.2)
 docs/investigation/2026-11-deployment-failure-census.org   41 failure witnesses (derived: just census-check)
+openspec/specs/                                the current, checked-in specs
+CHANGELOG.md                                   what shipped, per version
 .agents/notes/                                 working notes (.org)
 ```
 
@@ -65,7 +103,31 @@ docs/investigation/2026-11-deployment-failure-census.org   41 failure witnesses 
 - pinky investigation: `deployment-failure-census` (industry survey, in flight)
 - precedent: wild `docs/integration-failures.md` (112 cases, S/P/N verdicts)
 
+## Ecosystem glossary
+
+| Name | What it is |
+|---|---|
+| **charly-vibes** | the umbrella for this tool ecosystem (GitHub topic) |
+| **dulce-de-leche** (`ddl`) | orchestrator that installs and pins the shared toolset (`ddl status`) |
+| **beads** (`bd`) | the issue tracker; `.beads/issues.jsonl` is the committed export, git is the sync |
+| **wai** | tracks the *why* — research, reasoning and design decisions (`.wai/`) |
+| **bogart** | a deployer in the ecosystem; the mature refusal machine campanas models itself on |
+| **vandelay** | a deployer in the ecosystem; the young flip script campanas is wired into |
+| **terapia** | session-corpus extractor over pi/omp logs (used for the failure census) |
+| **pinky** | the repo holding the industry deployment-failure survey |
+
+## Building from source
+
+`cargo build --release -p campanas-checker` puts the binary at
+`target/release/campanas`. For running checks, prefer the pinned install
+(`just campanas-install`): `target/debug` is mutated by any cargo run, and
+the adopters pin the installed, version-checkable path.
+
+The README's CLI synopsis above is stamped from the binary
+(`just readme-synopsis`), never hand-maintained.
+
 ## Ecosystem
 
 GitHub topics: `charly-vibes` + `dulce-de-leche`. Tracked with wai, beads
-(`bd`), org notes.
+(`bd`), org notes, and a kaya research record (`.kaya/ledger.jsonl`,
+rebuilt from git + wai artifacts by the kaya adapters).

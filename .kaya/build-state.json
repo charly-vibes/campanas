@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "generator": "0.4.1+render-8f9b24502c676ff2",
+  "ledger_digest": "5bf4dbf0e2c56bb721bf6502f5312064dbc5d86cd3bc446051b5f19b4fd55787",
+  "documents": {
+    "brief.md": {
+      "content_hash": "1599250a77aa4b85ab80987263069d27a3d66a8e274d8aa6b02e7e48327e837d",
+      "blocks": [],
+      "sources": {},
+      "omitted": [
+        {
+          "family": "exploration",
+          "kind": "exploration-brief",
+          "reason": "no-records"
+        }
+      ]
+    },
+    "index.md": {
+      "content_hash": "360b5a8a27f0c6a522a6088d9463544ab1ecbc6356538a429b8cb1399d1061fa",
+      "blocks": [
+        "orientation.research-map"
+      ],
+      "sources": {
+        "orientation.research-map": [
+          "campanas/Artifact/designs-2026-12-01-green-command-cargo-test-p-campanas-checker-t",
+          "campanas/Artifact/designs-2026-12-01-green-decision-c2-bounds-validated-as-presence-at",
+          "campanas/Artifact/designs-2026-12-01-green-no-production-change-required-this-increm",
+          "campanas/Artifact/designs-2026-12-01-green-production-change-checker-src-schema-rs-o",
+          "campanas/Artifact/designs-2026-12-01-machine-table-barrier-dsl-design-draft-v0-c",
+          "campanas/Artifact/designs-2026-12-01-refactor-extracted-inline-state-shape-check-into",
+          "campanas/Artifact/designs-2026-12-01-refactor-validate-declaration-95-line-function",
+          "campanas/Artifact/designs-2026-12-01-refactor-validate-relation-err-ok-match-let-els",
+          "campanas/Artifact/designs-2026-12-01-ro5u-fixes-applied-high-misplaced-approved-and",
+          "campanas/Artifact/designs-2026-12-02-refactor-none-needed-test-file-written-clean-fi",
+          "campanas/Artifact/designs-2026-12-02-refactor-none-needed-test-file-written-clean-fi-2",
+          "campanas/Artifact/designs-2026-12-03-fix-review-campanas-51x-p2-all-fixable-findings",
+          "campanas/Artifact/designs-2026-12-03-green-campanas-51x-p2-implementation-landed-red",
+          "campanas/Artifact/designs-2026-12-03-refactor-campanas-51x-p2-unified-the-cli-s-dupl",
+          "campanas/Artifact/handoffs-2026-12-01-session-end",
+          "campanas/Artifact/handoffs-2026-12-03-session-end",
+          "campanas/Artifact/handoffs-2026-12-28-session-end",
+          "campanas/Artifact/plans-2026-12-01-53f-red-first-increment-desired-checker-tests-ad",
+          "campanas/Artifact/plans-2026-12-01-campanas-51x-p0-fixture-corpus-expansion-design-ss",
+          "campanas/Artifact/plans-2026-12-01-campanas-51x-p0-plan-desired-checker-crate-va",
+          "campanas/Artifact/plans-2026-12-01-v0-2-order-design-doc-ssv0-2-constructs-c1-c6-tes",
+          "campanas/Artifact/plans-2026-12-03-plan-campanas-51x-p2-red-first-red-tests-before",
+          "campanas/Artifact/research-2026-12-01-build-recommendation-what-the-evidence-says-is",
+          "campanas/Artifact/research-2026-12-01-deployment-failure-evidence-two-round-census",
+          "campanas/Artifact/research-2026-12-01-green-command-cargo-test-workspace-expected-23",
+          "campanas/Artifact/research-2026-12-01-green-schema-rs-c1-c6-validators-23-23-green-z",
+          "campanas/Artifact/research-2026-12-01-orient-campanas-51x-p0-declaration-schema-modul",
+          "campanas/Artifact/research-2026-12-01-orient-campanas-51x-p0-remainder-fixture-corpus",
+          "campanas/Artifact/research-2026-12-01-orient-campanas-snz-53f-red-first-task-encode-b",
+          "campanas/Artifact/research-2026-12-01-quality-ledger-campanas-51x-p0-changed-checker",
+          "campanas/Artifact/research-2026-12-01-quality-ledger-campanas-51x-p0-fixture-corpus-exp",
+          "campanas/Artifact/research-2026-12-01-quality-ledger-campanas-v0-2-absorb-census-test",
+          "campanas/Artifact/research-2026-12-01-red-cargo-test-p-campanas-checker-test-adopt-r",
+          "campanas/Artifact/research-2026-12-01-red-command-cargo-test-p-campanas-checker-tes",
+          "campanas/Artifact/research-2026-12-01-red-command-cargo-test-p-campanas-checker-test",
+          "campanas/Artifact/research-2026-12-01-red-command-cargo-test-workspace-expected-fail",
+          "campanas/Artifact/research-2026-12-01-red-v0-2-fixture-corpus-15-new-tests-c1-c6-ref",
+          "campanas/Artifact/research-2026-12-01-research-method-lessons-corpus-mining-llm-sur",
+          "campanas/Artifact/research-2026-12-01-ro5u-2-fixes-applied-corr-001-contract-amended",
+          "campanas/Artifact/research-2026-12-01-ro5u-fixes-001-high-fixed-red-green-validate",
+          "campanas/Artifact/research-2026-12-01-ro5u-fixes-high-finding-misplaced-approved-sile",
+          "campanas/Artifact/research-2026-12-01-ro5u-fixes-stale-after-ordered-by-validators-mi",
+          "campanas/Artifact/research-2026-12-01-ro5u-review-campanas-51x-p0-diff-critical-0-hig",
+          "campanas/Artifact/research-2026-12-01-ship-campanas-51x-p0-commit-checker-p0-schema-m",
+          "campanas/Artifact/research-2026-12-01-ship-campanas-51x-p0-increment-checker-crate-bo",
+          "campanas/Artifact/research-2026-12-01-ship-campanas-v0-2-census-absorption-design-d",
+          "campanas/Artifact/research-2026-12-01-ship-commit-a668e0a-on-main-p0-fixture-corpus-e",
+          "campanas/Artifact/research-2026-12-02-quality-ledger-campanas-snz-53f-red-first-change",
+          "campanas/Artifact/research-2026-12-02-ro5u-fixes-none-required-review-verdict-pass-wi",
+          "campanas/Artifact/research-2026-12-02-ship-commit-ff21b16-on-main-checker-tests-adopt",
+          "campanas/Artifact/research-2026-12-03-orient-campanas-51x-p2-resumed-2026-12-03-p1-8",
+          "campanas/Artifact/research-2026-12-03-quality-ledger-campanas-51x-p2-ship-ledger-scop",
+          "campanas/Artifact/research-2026-12-03-quality-ledger-campanas-51x-p2-tdd-ro5-run-2026",
+          "campanas/Artifact/research-2026-12-03-red-campanas-51x-p2-red-tests-written-before-im",
+          "campanas/Artifact/research-2026-12-03-ship-campanas-51x-p2-committed-at-9bda903935",
+          "campanas/Artifact/research-2026-12-03-ship-tdd-ro5-run-campanas-snz-53f-red-first-adopt",
+          "campanas/Observation/2026-12-28-af04abc8",
+          "campanas/Observation/2026-12-28-ef98598b",
+          "kaya/Artifact/01a62cf",
+          "kaya/Artifact/031901d",
+          "kaya/Artifact/09870de",
+          "kaya/Artifact/13b1af2",
+          "kaya/Artifact/167fb20",
+          "kaya/Artifact/248ed76",
+          "kaya/Artifact/26170bb",
+          "kaya/Artifact/265ff02",
+          "kaya/Artifact/29b24e9",
+          "kaya/Artifact/308235f",
+          "kaya/Artifact/3292aef",
+          "kaya/Artifact/36e7e7c",
+          "kaya/Artifact/395a631",
+          "kaya/Artifact/39ceb44",
+          "kaya/Artifact/3d12aa5",
+          "kaya/Artifact/3e87984",
+          "kaya/Artifact/42646f0",
+          "kaya/Artifact/430ba86",
+          "kaya/Artifact/4723872",
+          "kaya/Artifact/488234e",
+          "kaya/Artifact/4a6e1b9",
+          "kaya/Artifact/4e848e9",
+          "kaya/Artifact/5213474",
+          "kaya/Artifact/52baf4e",
+          "kaya/Artifact/54a956a",
+          "kaya/Artifact/5524f0f",
+          "kaya/Artifact/56e0b5d",
+          "kaya/Artifact/5a28b88",
+          "kaya/Artifact/5a2bce9",
+          "kaya/Artifact/5e7d247",
+          "kaya/Artifact/6077b83",
+          "kaya/Artifact/63fb480",
+          "kaya/Artifact/644db75",
+          "kaya/Artifact/66270ca",
+          "kaya/Artifact/679096d",
+          "kaya/Artifact/69e9f22",
+          "kaya/Artifact/6dc9e76",
+          "kaya/Artifact/6dd4b22",
+          "kaya/Artifact/6e600bc",
+          "kaya/Artifact/73507ba",
+          "kaya/Artifact/74453a2",
+          "kaya/Artifact/753753e",
+          "kaya/Artifact/75df404",
+          "kaya/Artifact/7878e25",
+          "kaya/Artifact/79a2798",
+          "kaya/Artifact/7b566bb",
+          "kaya/Artifact/7e93ea1",
+          "kaya/Artifact/806bd52",
+          "kaya/Artifact/85c77a3",
+          "kaya/Artifact/86fd801",
+          "kaya/Artifact/879a0f0",
+          "kaya/Artifact/87b467f",
+          "kaya/Artifact/89b5135",
+          "kaya/Artifact/8a4a83c",
+          "kaya/Artifact/914dd58",
+          "kaya/Artifact/92e7165",
+          "kaya/Artifact/94e5add",
+          "kaya/Artifact/972e348",
+          "kaya/Artifact/98c36e6",
+          "kaya/Artifact/9bda903",
+          "kaya/Artifact/9e0dcab",
+          "kaya/Artifact/a21d67a",
+          "kaya/Artifact/a35df25",
+          "kaya/Artifact/a668e0a",
+          "kaya/Artifact/a7bddda",
+          "kaya/Artifact/a7f82d7",
+          "kaya/Artifact/aa990bb",
+          "kaya/Artifact/aba64a0",
+          "kaya/Artifact/af4a2ba",
+          "kaya/Artifact/c052633",
+          "kaya/Artifact/c0d79f3",
+          "kaya/Artifact/c11c635",
+          "kaya/Artifact/c2a1fc1",
+          "kaya/Artifact/c3e047a",
+          "kaya/Artifact/c4023aa",
+          "kaya/Artifact/cd04cd6",
+          "kaya/Artifact/ce7b47b",
+          "kaya/Artifact/d213b61",
+          "kaya/Artifact/d2b5f6d",
+          "kaya/Artifact/d385ee1",
+          "kaya/Artifact/d4ff09e",
+          "kaya/Artifact/d8979c0",
+          "kaya/Artifact/da24d56",
+          "kaya/Artifact/ddf4fe6",
+          "kaya/Artifact/e281105",
+          "kaya/Artifact/e581f7d",
+          "kaya/Artifact/e5f2d11",
+          "kaya/Artifact/ec80e94",
+          "kaya/Artifact/ecc06af",
+          "kaya/Artifact/f06c54c",
+          "kaya/Artifact/f181ad1",
+          "kaya/Artifact/f636d49",
+          "kaya/Artifact/f919e57",
+          "kaya/Artifact/fb5d064",
+          "kaya/Artifact/fc83960",
+          "kaya/Artifact/fc8814a",
+          "kaya/Artifact/ff21b16",
+          "kaya/Run/libtest"
+        ]
+      },
+      "omitted": []
+    },
+    "overview.md": {
+      "content_hash": "ca69ad6be7fb4570f8a7e43b678e796c21470c6f62bc3e936b995af6f13ada1a",
+      "blocks": [],
+      "sources": {},
+      "omitted": [
+        {
+          "family": "orientation",
+          "kind": "project-overview",
+          "reason": "no-records"
+        }
+      ]
+    },
+    "reuse": {
+      "content_hash": "159a60ba8b7d284879872598220920d0ceed4f6de7381215f34c21c5a8ad952a",
+      "blocks": [
+        "reuse-handoff.handoff"
+      ],
+      "sources": {
+        "reuse-handoff.handoff": [
+          "campanas/Artifact/handoffs-2026-12-01-session-end",
+          "campanas/Artifact/handoffs-2026-12-03-session-end",
+          "campanas/Artifact/handoffs-2026-12-28-session-end"
+        ]
+      },
+      "omitted": [
+        {
+          "family": "reuse-handoff",
+          "kind": "technical-reference",
+          "reason": "no-records"
+        },
+        {
+          "family": "reuse-handoff",
+          "kind": "reproduction-package",
+          "reason": "no-records"
+        },
+        {
+          "family": "reuse-handoff",
+          "kind": "knowledge-brief",
+          "reason": "no-records"
+        }
+      ]
+    },
+    "understanding.md": {
+      "content_hash": "f2152eeb03616a037c92f63deaae9f3fef1c0f08966348fda928cc9fa34a9739",
+      "blocks": [
+        "understanding.findings-and-analysis"
+      ],
+      "sources": {
+        "understanding.findings-and-analysis": [
+          "campanas/Observation/2026-12-28-af04abc8",
+          "campanas/Observation/2026-12-28-ef98598b"
+        ]
+      },
+      "omitted": [
+        {
+          "family": "understanding",
+          "kind": "decision-record",
+          "reason": "no-records"
+        }
+      ]
+    }
+  }
+}

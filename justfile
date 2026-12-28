@@ -88,10 +88,20 @@ adopt-drift-check:
 # gate / gate-local / ci share their members verbatim — one rule per check,
 # never a second copy.
 
+# The README's CLI synopsis is stamped from the binary, never hand-edited
+# (same discipline as census-check: derived, not maintained). The gate
+# refuses on drift.
+readme-synopsis:
+    python3 scripts/stamp_synopsis.py
+
+readme-synopsis-check:
+    python3 scripts/stamp_synopsis.py --check
+
 # The enforced commit gate: fast, fail-closed, all local.
 gate:
     @just census-check
     @just adopt-drift-check
+    @just readme-synopsis-check
     @just secrets-staged
     @just ah-check
     @just sad-check
