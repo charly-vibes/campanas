@@ -10,6 +10,7 @@
 //! P1/P2 and lives elsewhere; this module only decides "is this a shape the
 //! checker can reason about".
 
+use crate::time::parse_duration;
 use crate::value::{Span, Sym, Value, ValueKind};
 
 /// The eight refusal-predicate classes (declaration taxonomy, finding 3).
@@ -147,14 +148,58 @@ fn barrier_kind(s: &Sym) -> Option<()> {
     }
 }
 
+/// Closed-map validation (campanas-cse, shape family): every map the checker
+/// reads is closed — a key the schema does not declare refuses with the
+/// offending key and location. A typo (`:flip-tol` for `:flip-tool`, `:stat`
+/// for `:state`, `:evidense-state` for `:evidence-state`) must refuse, never
+/// silently skip the check the intended key would have triggered: failure-open
+/// is the typo's direction.
+fn closed_keys(v: &Value, allowed: &[&str], what: &str) -> Result<(), Refusal> {
+    let Some(m) = v.as_map() else { return Ok(()) };
+    for (k, _) in m {
+        let ok = k
+            .as_sym()
+            .is_some_and(|s| s.ns.is_none() && allowed.contains(&s.name.as_str()));
+        if !ok {
+            let name = k
+                .as_sym()
+                .map(|s| format!(":{}", s.name))
+                .unwrap_or_else(|| short(k));
+            return Err(Refusal::presence(k, format!(
+                "{what}: unknown key {name} — a misspelled key silently drops a check (closed shape at every level)"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The machine table as data: what every machine reference must resolve to.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct MachineTable {
     pub machines: std::collections::BTreeMap<Sym, MachineDef>,
 }
 
+/// Keys a machine-table entry may carry. `:passing`/`:reason-ok-by-op` are
+/// the state-family data (inert until that rule lands); `:required-checks`
+/// rides at the table's top level.
+const MACHINE_ENTRY_KEYS: &[&str] = &[
+    "kind",
+    "outcomes",
+    "declared-empty",
+    "requires-operator",
+    "requires-constraints",
+    "passing",
+    "reason-ok-by-op",
+];
+
 /// Validate the machine table's own shape.
 pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
+    closed_keys(v, &["machines", "invariants", "required-checks"], "machine table")?;
+    if let Some(invariants) = v.get("invariants").and_then(|i| i.as_vector()) {
+        for entry in invariants {
+            closed_keys(entry, &["id", "predicate", "name"], "table :invariants entry")?;
+        }
+    }
     let machines = v
         .get("machines")
         .and_then(|m| m.as_map())
@@ -171,6 +216,7 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             .get("kind")
             .and_then(|k| k.as_sym())
             .ok_or_else(|| Refusal::presence(def, format!("machine {}: missing :kind", id.name)))?;
+        closed_keys(def, MACHINE_ENTRY_KEYS, &format!("machine {}", id.name))?;
         let kind = match (kind.ns.as_deref(), kind.name.as_str()) {
             (None, "admission") => MachineKind::Admission,
             (None, "exposure") => MachineKind::Exposure,
@@ -254,6 +300,7 @@ fn exact_true_flag(def: &Value, key: &str, machine: &str) -> Result<bool, Refusa
 /// Fail-closed: any unknown machine reference, empty barrier, malformed
 /// field, or unknown predicate is a refusal.
 pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
+    closed_keys(d, &["operation", "fields", "barriers"], "declaration")?;
     validate_operation(d)?;
     validate_fields(d)?;
     validate_flip_tool_pin(d)?;
@@ -268,6 +315,9 @@ pub fn validate_declaration(d: &Value, t: &MachineTable) -> Result<(), Refusal> 
 /// the applicable barrier set + required fields, so an unknown kind is not
 /// a shape the checker can derive anything for.
 fn validate_operation(d: &Value) -> Result<(), Refusal> {
+    if let Some(op) = d.get("operation") {
+        closed_keys(op, &["kind", "risk-class", "flip-tool"], ":operation")?;
+    }
     let op = d.get("operation").unwrap_or(d);
     let kind = d
         .get("operation")
@@ -282,9 +332,22 @@ fn validate_operation(d: &Value) -> Result<(), Refusal> {
             )))
         }
     }
-    d.get("operation")
+    let risk = d
+        .get("operation")
         .and_then(|o| o.get("risk-class").and_then(|k| k.as_sym()))
         .ok_or_else(|| Refusal::presence(op, "declaration: missing :operation :risk-class"))?;
+    // Closed risk vocabulary (shape/risk-class): a misspelled class must not
+    // pick a weaker rule set. Only :low exempts the required checks; every
+    // other class derives them.
+    match (risk.ns.as_deref(), risk.name.as_str()) {
+        (None, "high") | (None, "medium") | (None, "low") => {}
+        _ => {
+            return Err(Refusal::presence(op, format!(
+                "declaration: unknown :operation :risk-class {:?} (closed vocabulary: high, medium, low — a misspelled class must not pick a weaker rule set)",
+                risk.name
+            )))
+        }
+    }
     Ok(())
 }
 
@@ -298,7 +361,9 @@ fn validate_fields(d: &Value) -> Result<(), Refusal> {
         return Err(Refusal::presence(d, "declaration: empty :fields"));
     }
     for (name, spec) in fields {
-        let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
+        let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?").to_string();
+        closed_keys(spec, &["epistemic-class", "evidence-state", "value", "default"], &format!("field {}", name))?;
+        let name = name.as_str();
         let ec = spec
             .get("epistemic-class")
             .and_then(|v| v.as_sym())
@@ -349,6 +414,12 @@ fn validate_default_record(name: &str, spec: &Value) -> Result<(), Refusal> {
     let justification = justification_v
         .and_then(|j| j.as_map())
         .ok_or_else(|| Refusal::presence(default, format!("field {}: :default missing or non-map :justification", name)))?;
+    closed_keys(default, &["value", "justification"], &format!("field {}: :default", name))?;
+    closed_keys(
+        justification_v.unwrap_or(default),
+        &FLAGS,
+        &format!("field {}: :default :justification", name),
+    )?;
     for flag in FLAGS {
         match justification.get(&Value::k(flag)) {
             Some(b) if matches!(b.kind, ValueKind::Bool(_)) => {}
@@ -383,6 +454,7 @@ fn validate_barriers(d: &Value, t: &MachineTable) -> Result<(), Refusal> {
         .ok_or_else(|| Refusal::presence(d, "declaration: missing or non-map :barriers"))?;
     for (name, barrier) in barriers {
         let name = name.as_sym().map(|s| s.name.as_str()).unwrap_or("?");
+        closed_keys(barrier, &["kind", "preconditions"], &format!("barrier {}", name))?;
         validate_barrier_kind(name, barrier)?;
         let pre = barrier_preconditions(name, barrier)?;
         for (i, p) in pre.iter().enumerate() {
@@ -464,6 +536,19 @@ fn validate_precondition(name: &str, i: usize, p: &Value, t: &MachineTable) -> R
             name, i, pred.name
         ))
     })?;
+    // Per-class closed key set (shape/precondition-key): a misspelled
+    // qualifier (`:stat` for `:state`) silently changes or drops a check.
+    let mut allowed: Vec<&str> = vec!["machine", "state", "predicate", "ordered-by"];
+    match class {
+        PredicateClass::Presence | PredicateClass::NonEmptiness => allowed.extend(["field"]),
+        PredicateClass::Verification => allowed.extend(["field", "not"]),
+        PredicateClass::Consistency => allowed.extend(["declared", "extracted", "relation"]),
+        PredicateClass::Feasibility => allowed.extend(["wait", "bounds", "expect"]),
+        PredicateClass::Freshness => allowed.extend(["extracted", "stale-after"]),
+        PredicateClass::Enforcement => allowed.extend(["propagation", "extracted"]),
+        PredicateClass::Authorization => allowed.extend(["principal", "session-kind"]),
+    }
+    closed_keys(p, &allowed, &format!("barrier {} precondition {}", name, i))?;
     validate_bounds(name, i, p)?;
     validate_relation(name, i, p, class)?;
     validate_propagation(name, i, p, class)?;
@@ -553,7 +638,7 @@ fn validate_bounds(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
                 name, i
             ))
         })?;
-    bounds
+    let max_wait = bounds
         .get(&Value::k("max-wait"))
         .and_then(|v| v.as_str())
         .ok_or_else(|| {
@@ -562,6 +647,15 @@ fn validate_bounds(name: &str, i: usize, p: &Value) -> Result<(), Refusal> {
                 name, i
             ))
         })?;
+    // A bound is a duration (shape/max-wait, dl0.11): "banana" is not a
+    // well-formed bound, and a bound the checker cannot parse cannot bound
+    // anything.
+    if parse_duration(max_wait).is_none() {
+        return Err(Refusal::presence(bounds_v.unwrap_or(p), format!(
+            "barrier {} precondition {}: :bounds :max-wait {:?} is not an ISO-8601 duration (a bound is a duration — e.g. PT2M)",
+            name, i, max_wait
+        )));
+    }
     let expiry = bounds
         .get(&Value::k("on-expiry"))
         .and_then(|v| v.as_sym())
@@ -612,10 +706,16 @@ fn validate_evidence_params(name: &str, i: usize, p: &Value, class: PredicateCla
                 name, i
             )));
         }
-        if sa.as_str().is_none() {
+        let Some(window) = sa.as_str() else {
             return Err(Refusal::presence(sa, format!(
                 "barrier {} precondition {}: :stale-after must be a duration string (ISO-8601)",
                 name, i
+            )));
+        };
+        if parse_duration(window).is_none() {
+            return Err(Refusal::presence(sa, format!(
+                "barrier {} precondition {}: :stale-after {:?} is not an ISO-8601 duration",
+                name, i, window
             )));
         }
     }
@@ -720,6 +820,35 @@ fn validate_propagation(name: &str, i: usize, p: &Value, class: PredicateClass) 
             name, i
         ))),
     }
+}
+
+/// The extraction bundle's shape is closed too (campanas-cse): unknown keys
+/// on the bundle, its machine entries or its surface entries refuse — a
+/// misspelled `:evidence-sate` must not silently uncheck a machine. Missing
+/// keys stay lazy (the per-precondition bundle-shape checks own them).
+pub fn validate_bundle(v: &Value) -> Result<(), Refusal> {
+    closed_keys(v, &["extracted", "machines", "reference-time"], "bundle")?;
+    if let Some(machines) = v.get("machines").and_then(|m| m.as_map()) {
+        for (id, entry) in machines {
+            let name = id.as_sym().map(|s| s.name.clone()).unwrap_or_else(|| "?".into());
+            closed_keys(
+                entry,
+                &["state", "evidence-state", "source", "observed-at"],
+                &format!("bundle machine entry {}", name),
+            )?;
+        }
+    }
+    if let Some(surfaces) = v.get("extracted").and_then(|e| e.as_map()) {
+        for (id, entry) in surfaces {
+            let name = id.as_sym().map(|s| s.name.clone()).unwrap_or_else(|| "?".into());
+            closed_keys(
+                entry,
+                &["evidence-state", "value", "source", "observed-at"],
+                &format!("bundle surface {}", name),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// P3 (R6): operator identity is a required field set derived from the

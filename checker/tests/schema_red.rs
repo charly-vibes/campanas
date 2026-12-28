@@ -360,7 +360,7 @@ fn enforcement_without_propagation_refused() {
     let pre = vec![map(vec![
         (k("machine"), k("M-gate")),
         (k("predicate"), k("enforcement")),
-        (k("field"), k("gate-set")),
+        (k("extracted"), k("enforcement-chain")),
     ])];
     let d = rewrite_preconditions(base_declaration(), pre);
     let refusal = validate_declaration(&d, &table).expect_err("enforcement without propagation must refuse");
@@ -373,7 +373,7 @@ fn enforcement_with_propagation_passes() {
     let pre = vec![map(vec![
         (k("machine"), k("M-gate")),
         (k("predicate"), k("enforcement")),
-        (k("field"), k("gate-set")),
+        (k("extracted"), k("enforcement-chain")),
         (k("propagation"), k("hook-chain")),
     ])];
     let d = rewrite_preconditions(base_declaration(), pre);
@@ -495,7 +495,7 @@ fn stale_after_on_freshness_passes() {
     let pre = vec![map(vec![
         (k("machine"), k("M-config")),
         (k("predicate"), k("freshness")),
-        (k("field"), k("install-digest")),
+        (k("extracted"), k("install-digest")),
         (k("stale-after"), Value::Str("PT30M".into())),
     ])];
     let d = rewrite_preconditions(base_declaration(), pre);

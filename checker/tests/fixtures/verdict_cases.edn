@@ -24,7 +24,7 @@
 ;;            marks, or a :needs wake-up changing the denominators.
 
 {:baseline {:date "2026-12-28" :commit "56e0b5d66c"
-            :false-proceeds 49 :should-refuse 57
+            :false-proceeds 40 :should-refuse 57
             :leaks 2
             :false-refusals 3 :should-proceed 16
             :pending 3}
@@ -300,31 +300,31 @@
    :why ":a/x and :b/x are different keywords"}
 
   ;; --- 6 shape: unknown keys and values refuse at every level --------------
-  {:id "shape/precondition-key" :ticket "dl0.14" :base :deploy :expect :refuse :gap true
+  {:id "shape/precondition-key" :ticket "dl0.14" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 1 :stat] :carried-digest]]
    :why "a misspelled :state silently drops a check"}
-  {:id "shape/operation-key" :ticket "campanas-0or" :base :deploy :expect :refuse :gap true
+  {:id "shape/operation-key" :ticket "campanas-0or" :base :deploy :expect :refuse
    :change [[[:declaration :operation :flip-tol] :release-flip]]
    :why "a misspelled :flip-tool silently drops the tool pin"}
-  {:id "shape/declaration-key" :ticket "campanas-6fj" :base :deploy :expect :refuse :gap true
+  {:id "shape/declaration-key" :ticket "campanas-6fj" :base :deploy :expect :refuse
    :change [[[:declaration :bariers] {}]]
    :why "a misspelled top-level key silently drops a section"}
-  {:id "shape/barrier-key" :ticket "campanas-gme" :base :deploy :expect :refuse :gap true
+  {:id "shape/barrier-key" :ticket "campanas-gme" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :precondition] []]]
    :why "same rule for barriers"}
-  {:id "shape/field-key" :ticket "campanas-nth" :base :deploy :expect :refuse :gap true
+  {:id "shape/field-key" :ticket "campanas-nth" :base :deploy :expect :refuse
    :change [[[:declaration :fields :drill :evidense-state] :stale]]
    :why "same rule for fields"}
-  {:id "shape/table-key" :ticket "campanas-bmg" :base :deploy :expect :refuse :gap true
+  {:id "shape/table-key" :ticket "campanas-bmg" :base :deploy :expect :refuse
    :change [[[:table :machines :M-install :requires-constraint] true]]
    :why "a misspelled flag in the table silently drops a requirement"}
-  {:id "shape/bundle-key" :ticket "campanas-88k" :base :deploy :expect :refuse :gap true
+  {:id "shape/bundle-key" :ticket "campanas-88k" :base :deploy :expect :refuse
    :change [[[:bundle :machines :M-gate :evidence-sate] :stale]]
    :why "same rule for bundle entries"}
-  {:id "shape/risk-class" :ticket "campanas-0l7" :base :deploy :expect :refuse :gap true
+  {:id "shape/risk-class" :ticket "campanas-0l7" :base :deploy :expect :refuse
    :change [[[:declaration :operation :risk-class] :hihg]]
    :why "a misspelled risk class must not pick a weaker rule set"}
-  {:id "shape/max-wait" :ticket "dl0.11" :base :deploy :expect :refuse :gap true
+  {:id "shape/max-wait" :ticket "dl0.11" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 3 :bounds :max-wait] "banana"]]
    :why "a bound is a duration"}
   {:id "shape/flip-tool-pinned" :base :deploy :expect :proceed

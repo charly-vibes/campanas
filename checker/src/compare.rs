@@ -168,6 +168,20 @@ fn check_all(
     bundle: &Value,
     record: &Value,
 ) -> Result<(), Box<RefusalVerdict>> {
+    // Closed bundle shape (campanas-cse): unknown keys on the bundle or its
+    // entries refuse before any comparison — a typo'd key must never uncheck
+    // a surface. Origin is the bundle side: the offender lives there.
+    if let Err(r) = crate::schema::validate_bundle(bundle) {
+        return Err(Box::new(RefusalVerdict {
+            first_unmet_machine: None,
+            invariant_id: "schema".into(),
+            predicate_class: r.predicate,
+            evidence_state: EvidenceState::Unknown,
+            detail: r.detail,
+            origin: r.origin.map(|o| Origin { input: Input::Extraction, span: o }),
+            record_event: record.clone(),
+        }));
+    }
     let barriers = declaration
         .get("barriers")
         .and_then(|b| b.as_map())
