@@ -31,7 +31,7 @@ fn table_text() -> String {
         :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}
         :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
         :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true :passing [:staged :installed :activated]}
-        :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended} :passing [:slot-open]}
+        :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended} :requires-operator true :passing [:slot-open]}
         :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}
         :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected} :passing [:generated-from-probe]}}}"
     .into()
@@ -55,9 +55,16 @@ const FIELDS: &str = r#"
     :rollback-path     {:epistemic-class :declarable  :evidence-state :declared  :value "release_flip --rollback"}"#;
 
 /// A declaration with the shared fields and the caller's barriers.
+///
+/// :risk-class :low is deliberate (DISPOSITION.md): this suite tests
+/// per-precondition semantics in isolation — the operation's required-check
+/// set (dl0.9) would crowd every refusal under test with a required-check
+/// refusal naming a machine the minimal fixture never gates. The required
+/// set itself is pinned by the verdict corpus (required/*), the liveness
+/// mirrors and the CLI suite.
 fn decl(kind: &str, barriers: &str) -> String {
     format!(
-        "{{:operation {{:kind :{kind} :risk-class :high}}
+        "{{:operation {{:kind :{kind} :risk-class :low}}
           :fields {{{FIELDS}}}
           :barriers {{{barriers}}}}}"
     )
@@ -391,7 +398,7 @@ fn proceed_carries_record_event_with_attempt() {
 
 #[test]
 fn proceed_without_attempt_id_still_records() {
-    let d_text = "{:operation {:kind :deploy :risk-class :high}
+    let d_text = "{:operation {:kind :deploy :risk-class :low}
       :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
       :barriers {:flip {:kind :locked :preconditions [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}";
     let v = check(d_text, &good_bundle());
@@ -801,7 +808,7 @@ fn constraints_decl(constraints: &str) -> String {
         )
     };
     format!(
-        "{{:operation {{:kind :deploy :risk-class :high}}
+        "{{:operation {{:kind :deploy :risk-class :low}}
           :fields {{{field_block}}}
           :barriers {{:flip {{:kind :locked
             :preconditions [{{:machine :M-install :state :installed :predicate :non-empty-set :field :gate-set}}]}}}}}}",
@@ -906,7 +913,7 @@ fn canonical_table_record_gate_requires_operator_identity() {
     let t = validate_table(&read(include_str!("../table.edn")).expect("table.edn parses"))
         .expect("canonical table validates");
     let d = parse_decl(
-        "{:operation {:kind :deploy :risk-class :high}
+        "{:operation {:kind :deploy :risk-class :low}
           :fields {:attempt-id {:epistemic-class :declarable :evidence-state :declared :value \"attempt-x\"}}
           :barriers {:flip {:kind :locked
             :preconditions [{:machine :M-record :state :slot-open :predicate :presence :field :attempt-id}]}}}",
@@ -926,7 +933,7 @@ fn canonical_table_install_gate_refuses_inv16_at_dispatch() {
     let t = validate_table(&read(include_str!("../table.edn")).expect("table.edn parses"))
         .expect("canonical table validates");
     let d = parse_decl(
-        "{:operation {:kind :deploy :risk-class :high}
+        "{:operation {:kind :deploy :risk-class :low}
           :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
           :barriers {:flip {:kind :locked
             :preconditions [{:machine :M-install :state :installed :predicate :non-empty-set :field :gate-set}]}}}",
@@ -949,7 +956,7 @@ fn proceed_verdict_renders_exact_edn() {
     let rendered = v.to_edn();
     assert_eq!(
         rendered,
-        "(proceed {:record-event {:attempt \"attempt-2026-12-03-a\" :operation {:kind :deploy :risk-class :high}}})",
+        "(proceed {:record-event {:attempt \"attempt-2026-12-03-a\" :operation {:kind :deploy :risk-class :low}}})",
         "stdout contract: exactly the §Core verdict shape"
     );
 }

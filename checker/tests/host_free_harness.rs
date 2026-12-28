@@ -169,7 +169,7 @@ impl Harness {
             ),
         }
         assert!(
-            line.contains(":operation {:kind :deploy :risk-class :high}"),
+            line.contains(":operation {:kind :deploy :risk-class :low}"),
             "{what}: record event carries the operation: {line}"
         );
         assert!(stderr.is_empty(), "{what}: proceed writes nothing to stderr: {stderr:?}");
@@ -200,7 +200,7 @@ const TABLE: &str = "{:machines {
     :M-config   {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}
     :M-flip     {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
     :M-install  {:kind :admission :outcomes #{:staged :installed :activated} :requires-constraints true :passing [:staged :installed :activated]}
-    :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended} :passing [:slot-open]}
+    :M-record   {:kind :admission :outcomes #{:refused :slot-open :appended} :requires-operator true :passing [:slot-open]}
     :M-restore  {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}
     :M-docs     {:kind :admission :outcomes #{:generated-from-probe :stale-detected} :passing [:generated-from-probe]}}}";
 
@@ -218,8 +218,11 @@ const FIELDS: &str = r#"
     :rollback-path     {:epistemic-class :declarable  :evidence-state :declared  :value "release_flip --rollback"}"#;
 
 fn decl(kind: &str, fields: &str, barriers: &str) -> String {
+    // :risk-class :low — per-precondition isolation (see
+    // checker/tests/DISPOSITION.md; the required-check set is pinned in
+    // verdict_cases + liveness, not here).
     format!(
-        "{{:operation {{:kind :{kind} :risk-class :high}}
+        "{{:operation {{:kind :{kind} :risk-class :low}}
           :fields {{{fields}}}
           :barriers {{{barriers}}}}}"
     )

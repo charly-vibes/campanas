@@ -24,7 +24,7 @@
 ;;            marks, or a :needs wake-up changing the denominators.
 
 {:baseline {:date "2026-12-28" :commit "56e0b5d66c"
-            :false-proceeds 36 :should-refuse 57
+            :false-proceeds 27 :should-refuse 57
             :leaks 2
             :false-refusals 3 :should-proceed 16
             :pending 3}
@@ -156,7 +156,7 @@
   {:id "evidence/drill-self-claimed" :ticket "dl0.8" :base :deploy :expect :refuse :gap true
    :change [[[:bundle :extracted :drill] :case/remove]]
    :why "a declaration cannot verify itself: the bundle must show the drill"}
-  {:id "evidence/unlockable-without-bundle" :ticket "dl0.8" :base :deploy :expect :refuse :gap true
+  {:id "evidence/unlockable-without-bundle" :ticket "dl0.8" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip]
              {:kind :unlockable
               :preconditions
@@ -335,33 +335,33 @@
    :why "a known optional key still works"}
 
   ;; --- 7 required gates: the operation decides what must be checked --------
-  {:id "required/deploy-only-docs" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+  {:id "required/deploy-only-docs" :ticket "dl0.9" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions]
              [{:machine :M-docs :state :generated-from-probe :predicate :non-empty-set :field :gate-set}]]
             [[:bundle :machines :M-docs] {:state :generated-from-probe :evidence-state :known :observed-at "2026-12-03T11:50:00Z"}]]
    :why "fresh docs do not make a deploy safe"}
-  {:id "required/deploy-no-gate" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+  {:id "required/deploy-no-gate" :ticket "dl0.9" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 6] :case/remove]
             [[:declaration :barriers :flip :preconditions 5] :case/remove]
             [[:declaration :barriers :flip :preconditions 0] :case/remove]]
    :why "a high-risk deploy checks M-gate"}
-  {:id "required/deploy-gate-without-state" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+  {:id "required/deploy-gate-without-state" :ticket "dl0.9" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 0 :state] :case/remove]]
    :why "naming M-gate without requiring :green checks nothing"}
-  {:id "required/deploy-no-config" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+  {:id "required/deploy-no-config" :ticket "dl0.9" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 1] :case/remove]]
    :why "a high-risk deploy checks M-config"}
-  {:id "required/deploy-no-verify" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+  {:id "required/deploy-no-verify" :ticket "dl0.9" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 3] :case/remove]]
    :why "a high-risk deploy checks M-verify"}
-  {:id "required/deploy-no-record" :ticket "dl0.9" :base :deploy :expect :refuse :gap true
+  {:id "required/deploy-no-record" :ticket "dl0.9" :base :deploy :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 7] :case/remove]]
    :why "a high-risk deploy checks M-record, or duplicate attempts pass"}
-  {:id "required/bootstrap-over-live" :ticket "campanas-dcc" :base :bootstrap :expect :refuse :gap true
+  {:id "required/bootstrap-over-live" :ticket "campanas-dcc" :base :bootstrap :expect :refuse
    :change [[[:declaration :barriers :flip :preconditions 1] :case/remove]
             [[:bundle :machines :M-flip :state] :flipped]]
    :why "calling a deploy :bootstrap must not skip the deploy rules on a live system"}
-  {:id "required/adopter-drops-operator-rule" :ticket "dl0.22" :base :deploy :expect :refuse :gap true
+  {:id "required/adopter-drops-operator-rule" :ticket "dl0.22" :base :deploy :expect :refuse
    :change [[[:table :machines :M-record :requires-operator] :case/remove]]
    :why "an adopter table may add rules, not drop them"}
   {:id "required/deploy-without-optional-checks" :ticket "dl0.9" :base :deploy :expect :proceed

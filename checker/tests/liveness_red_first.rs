@@ -243,27 +243,51 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
     );
 
     // C2 (census F2): typed bounds + derived freshness — a bounded
-    // staleness window the evidence satisfies must proceed.
+    // staleness window the evidence satisfies must proceed. Completed to a
+    // full deploy (DISPOSITION.md row 4): the required-check set demands
+    // gate/config/verify/record on a high-risk deploy.
     push(
         "c2-freshness-window-proceeds",
         "C2 typed bounds",
         r#"{:machines
- {:M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused} :passing [:fresh-at-start :fresh-at-publish]}}}"#,
+ {:M-gate      {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
+  :M-config    {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-credential {:kind :admission :outcomes #{:declared :fresh-at-start :fresh-at-publish :expired-refused} :passing [:fresh-at-start :fresh-at-publish]}
+  :M-verify    {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-record    {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true :passing [:slot-open]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:credential-freshness {:epistemic-class :extractable :evidence-state :extracted
-                         :value "rotate-check ok: token valid until 2026-12-04"}}
+                         :value "rotate-check ok: token valid until 2026-12-04"}
+  :gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+  :install-digest {:epistemic-class :declarable :evidence-state :declared :value {"app.service" "sha256:c2"}}
+  :attempt-id {:epistemic-class :decided :evidence-state :declared :value "c2-attempt-1"}
+  :principal {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+  :session-kind {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
  :barriers
  {:flip {:kind :locked
          :preconditions
-         [{:machine :M-credential :state :fresh-at-publish :predicate :freshness
-           :extracted :credential-liveness :stale-after "PT2H"}]}}}"#,
+         [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+          {:machine :M-config :predicate :consistency :declared :install-digest :extracted :live-install-table}
+          {:machine :M-credential :state :fresh-at-publish :predicate :freshness
+           :extracted :credential-liveness :stale-after "PT2H"}
+          {:machine :M-verify :predicate :feasibility :wait :pinned-read :expect "healthz 200"
+           :bounds {:max-wait "PT2M" :on-expiry :refuse}}
+          {:machine :M-record :predicate :presence :field :attempt-id}]}}}"#,
         r#"{:extracted
  {:credential-liveness {:evidence-state :known :value "rotate-check ok"
                         :source "vault token lookup"
-                        :observed-at "2026-12-03T20:30:00Z"}}
+                        :observed-at "2026-12-03T20:30:00Z"}
+  :live-install-table {:evidence-state :known :value {"app.service" "sha256:c2"}
+                       :source "sha256sum" :observed-at "2026-12-03T20:40:00Z"}
+  :pinned-read {:evidence-state :known :value "healthz 200"
+                :source "curl localhost:8080/healthz" :observed-at "2026-12-03T20:41:00Z"}
+  :record-registry {:evidence-state :known :value ["c2-attempt-0"]
+                    :source "cat attempts.jsonl" :observed-at "2026-12-03T20:41:00Z"}}
  :machines
- {:M-credential {:state :fresh-at-publish :evidence-state :known
+ {:M-gate {:state :green :evidence-state :known
+           :source "gate report" :observed-at "2026-12-03T20:40:00Z"}
+  :M-credential {:state :fresh-at-publish :evidence-state :known
                  :source "credential probe" :observed-at "2026-12-03T20:30:00Z"}}
  :reference-time "2026-12-03T21:00:00Z"}"#,
     );
@@ -273,51 +297,93 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
     push(
         "c3-relation-superset-proceeds",
         "C3 set-relation qualifier",
+        // Completed to a full deploy (DISPOSITION.md row 5): the
+        // required-check set demands gate/config/verify/record at :high.
         r#"{:machines
- {:M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}}}"#,
+ {:M-gate   {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
+  :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-record {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true :passing [:slot-open]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:required-configs {:epistemic-class :declarable :evidence-state :declared
-                     :value ["deploy/app/env.edn" "deploy/app/service.unit"]}}
+                     :value ["deploy/app/env.edn" "deploy/app/service.unit"]}
+  :gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+  :install-digest {:epistemic-class :declarable :evidence-state :declared :value {"app.service" "sha256:c3"}}
+  :attempt-id {:epistemic-class :decided :evidence-state :declared :value "c3-attempt-1"}
+  :principal {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+  :session-kind {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
  :barriers
  {:flip {:kind :locked
          :preconditions
-         [{:machine :M-config :state :matches-install-table :predicate :consistency
+         [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+          {:machine :M-config :state :matches-install-table :predicate :consistency
            :declared :required-configs :extracted :installed-configs
-           :relation :superset-of}]}}}"#,
+           :relation :superset-of}
+          {:machine :M-verify :predicate :feasibility :wait :pinned-read :expect "healthz 200"
+           :bounds {:max-wait "PT2M" :on-expiry :refuse}}
+          {:machine :M-record :predicate :presence :field :attempt-id}]}}}"#,
         r#"{:extracted
  {:installed-configs {:evidence-state :known
                       :value ["deploy/app/env.edn" "deploy/app/service.unit" "deploy/app/metrics.edn"]
                       :source "sha256sum over the installed config set"
-                      :observed-at "2026-12-03T20:45:00Z"}}
+                      :observed-at "2026-12-03T20:45:00Z"}
+  :live-install-table {:evidence-state :known :value {"app.service" "sha256:c3"}
+                       :source "sha256sum" :observed-at "2026-12-03T20:45:00Z"}
+  :pinned-read {:evidence-state :known :value "healthz 200"
+                :source "curl localhost:8080/healthz" :observed-at "2026-12-03T20:46:00Z"}
+  :record-registry {:evidence-state :known :value ["c3-attempt-0"]
+                    :source "cat attempts.jsonl" :observed-at "2026-12-03T20:46:00Z"}}
  :machines
- {:M-config {:state :matches-install-table :evidence-state :known
+ {:M-gate {:state :green :evidence-state :known
+           :source "gate report" :observed-at "2026-12-03T20:45:00Z"}
+  :M-config {:state :matches-install-table :evidence-state :known
              :source "install-table check" :observed-at "2026-12-03T20:45:00Z"}}
  :reference-time "2026-12-03T21:00:00Z"}"#,
     );
 
     // C4 (census F3): enforcement propagation — the declared chain is
     // exactly what the extraction shows enforcing ("a print is not a gate"
-    // satisfied, so the gate proceeds).
+    // satisfied, so the gate proceeds). Completed to a full deploy
+    // (DISPOSITION.md row 6).
     push(
         "c4-enforcement-propagation-proceeds",
         "C4 enforcement propagation",
         r#"{:machines
- {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}}}"#,
+ {:M-gate   {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
+  :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-record {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true :passing [:slot-open]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:gate-propagation {:epistemic-class :declarable :evidence-state :declared
-                     :value "lefthook pre-push runs campanas check; nonzero exit blocks the push"}}
+                     :value "lefthook pre-push runs campanas check; nonzero exit blocks the push"}
+  :gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+  :install-digest {:epistemic-class :declarable :evidence-state :declared :value {"app.service" "sha256:c4"}}
+  :attempt-id {:epistemic-class :decided :evidence-state :declared :value "c4-attempt-1"}
+  :principal {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+  :session-kind {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
  :barriers
  {:flip {:kind :locked
          :preconditions
-         [{:machine :M-gate :state :green :predicate :enforcement
+         [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+          {:machine :M-config :predicate :consistency :declared :install-digest :extracted :live-install-table}
+          {:machine :M-verify :predicate :feasibility :wait :pinned-read :expect "healthz 200"
+           :bounds {:max-wait "PT2M" :on-expiry :refuse}}
+          {:machine :M-record :predicate :presence :field :attempt-id}
+          {:machine :M-gate :state :green :predicate :enforcement
            :propagation :gate-propagation :extracted :enforcement-chain}]}}}"#,
         r#"{:extracted
  {:enforcement-chain {:evidence-state :known
                       :value "lefthook pre-push runs campanas check; nonzero exit blocks the push"
                       :source "lefthook.yml + hook log census"
-                      :observed-at "2026-12-03T20:50:00Z"}}
+                      :observed-at "2026-12-03T20:50:00Z"}
+  :live-install-table {:evidence-state :known :value {"app.service" "sha256:c4"}
+                       :source "sha256sum" :observed-at "2026-12-03T20:49:00Z"}
+  :pinned-read {:evidence-state :known :value "healthz 200"
+                :source "curl localhost:8080/healthz" :observed-at "2026-12-03T20:50:00Z"}
+  :record-registry {:evidence-state :known :value ["c4-attempt-0"]
+                    :source "cat attempts.jsonl" :observed-at "2026-12-03T20:50:00Z"}}
  :machines
  {:M-gate {:state :green :evidence-state :known
            :source "gate report" :observed-at "2026-12-03T20:50:00Z"}}
@@ -382,11 +448,17 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
     // Default-safety safe-default case, authorization shape: unknown
     // principal identity proceeding on a complete default record (inv-10
     // still gets an identifier, never a flag).
+    // Completed to a full deploy (DISPOSITION.md row 9) — the construct
+    // under test (unknown identifiers proceeding on justified defaults)
+    // is unchanged.
     push(
         "default-safety-authz-identifiers-proceeds",
         "default-safety safe-default",
         r#"{:machines
- {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}}}"#,
+ {:M-gate   {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
+  :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-record {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true :passing [:slot-open]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:principal {:epistemic-class :observable :evidence-state :unknown
@@ -398,13 +470,27 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
                  :default {:value "operator-ssh-session"
                            :justification {:deterministic true :documented true
                                            :reproducible true :non-destructive true
-                                           :environment-independent true :risk-safe true}}}}
+                                           :environment-independent true :risk-safe true}}}
+  :gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+  :install-digest {:epistemic-class :declarable :evidence-state :declared :value {"app.service" "sha256:ds"}}
+  :attempt-id {:epistemic-class :decided :evidence-state :declared :value "ds-attempt-1"}}
  :barriers
  {:flip {:kind :locked
          :preconditions
          [{:machine :M-gate :state :green :predicate :authorization
-           :principal :principal :session-kind :session-kind}]}}}"#,
-        r#"{:extracted {}
+           :principal :principal :session-kind :session-kind}
+          {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+          {:machine :M-config :predicate :consistency :declared :install-digest :extracted :live-install-table}
+          {:machine :M-verify :predicate :feasibility :wait :pinned-read :expect "healthz 200"
+           :bounds {:max-wait "PT2M" :on-expiry :refuse}}
+          {:machine :M-record :predicate :presence :field :attempt-id}]}}}"#,
+        r#"{:extracted
+ {:live-install-table {:evidence-state :known :value {"app.service" "sha256:ds"}
+                       :source "sha256sum" :observed-at "2026-12-03T20:52:00Z"}
+  :pinned-read {:evidence-state :known :value "healthz 200"
+                :source "curl localhost:8080/healthz" :observed-at "2026-12-03T20:52:00Z"}
+  :record-registry {:evidence-state :known :value ["ds-attempt-0"]
+                    :source "cat attempts.jsonl" :observed-at "2026-12-03T20:52:00Z"}}
  :machines
  {:M-gate {:state :green :evidence-state :known
            :source "gate report" :observed-at "2026-12-03T20:52:00Z"}}
@@ -416,11 +502,14 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
     push(
         "locked-flip-proceeds",
         "locked proceed shape",
+        // DISPOSITION.md row 10: M-record inherits the canonical
+        // :requires-operator flag — the declaration gains the operator
+        // identity fields (R6) and the feasibility read gains :expect.
         r#"{:machines
  {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
   :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
   :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
-  :M-record {:kind :admission :outcomes #{:slot-open :appended} :passing [:slot-open]}}}"#,
+  :M-record {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true :passing [:slot-open]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:gate-set {:epistemic-class :declarable :evidence-state :declared
@@ -428,7 +517,9 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
   :install-digest {:epistemic-class :declarable :evidence-state :declared
                    :value {"deploy/systemd/app.service" "sha256:abc"}}
   :attempt-id {:epistemic-class :decided :evidence-state :declared
-               :value "deploy-2026-12-03-t7"}}
+               :value "deploy-2026-12-03-t7"}
+  :principal {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+  :session-kind {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
  :barriers
  {:flip {:kind :locked
          :preconditions
@@ -436,7 +527,8 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
           {:machine :M-config :predicate :consistency
            :declared :install-digest :extracted :live-install-table}
           {:machine :M-verify :predicate :feasibility
-           :wait :pinned-healthz-read :bounds {:max-wait "PT2M" :on-expiry :refuse}}
+           :wait :pinned-healthz-read :expect "healthz 200"
+           :bounds {:max-wait "PT2M" :on-expiry :refuse}}
           {:machine :M-record :predicate :presence :field :attempt-id}]}}}"#,
         r#"{:extracted
  {:live-install-table {:evidence-state :known
@@ -458,28 +550,53 @@ fn authored_cases() -> Vec<(String, CaseOrigin, Expectation, Value, Value, Value
     // The unlockable proceed shape: post-join re-verification + the
     // pre-declared rollback path (inv-12's requirements satisfied), the
     // co-participant state observed (inv-1's unlocked clause).
+    // DISPOSITION.md row 11: the unlockable construct is unchanged; the
+    // declaration gains a :preflight locked barrier carrying the required
+    // checks and the digest's bundle surface (verification compares the
+    // bundle's drill evidence).
     push(
         "unlockable-join-proceeds",
         "unlockable proceed shape",
         r#"{:machines
- {:M-flip {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
+ {:M-gate {:kind :admission :outcomes #{:declared :report :required :green :red} :passing [:green]}
+  :M-config {:kind :admission :outcomes #{:carried-digest :remotely-managed :matches-install-table} :passing [:carried-digest :remotely-managed :matches-install-table]}
+  :M-flip {:kind :admission :outcomes #{:never-live :staged-first :base-verified :flipped :noop} :passing [:never-live :staged-first :base-verified]}
   :M-verify {:kind :admission :outcomes #{:pass :fail} :passing [:pass]}
+  :M-record {:kind :admission :outcomes #{:slot-open :appended} :requires-operator true :passing [:slot-open]}
   :M-restore {:kind :admission :outcomes #{:previous-release-known :restored :verified} :passing [:previous-release-known :restored :verified]}}}"#,
         r#"{:operation {:kind :deploy :risk-class :high}
  :fields
  {:post-join-digest {:epistemic-class :extractable :evidence-state :verified
                      :value "sha256:def matches the flipped artifact"}
   :rollback-plan {:epistemic-class :declarable :evidence-state :declared
-                  :value "repoint symlink to previous release and restart"}}
+                  :value "repoint symlink to previous release and restart"}
+  :gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}
+  :install-digest {:epistemic-class :declarable :evidence-state :declared :value {"app.service" "sha256:uj"}}
+  :attempt-id {:epistemic-class :decided :evidence-state :declared :value "uj-attempt-1"}
+  :principal {:epistemic-class :observable :evidence-state :observed :value "operator-1"}
+  :session-kind {:epistemic-class :observable :evidence-state :observed :value "ssh"}}
  :barriers
- {:flip {:kind :unlockable
+ {:preflight {:kind :locked
+              :preconditions
+              [{:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}
+               {:machine :M-config :predicate :consistency :declared :install-digest :extracted :live-install-table}
+               {:machine :M-record :predicate :presence :field :attempt-id}]}
+  :flip {:kind :unlockable
          :preconditions
          [{:machine :M-flip :state :base-verified :predicate :presence :field :rollback-plan}
           {:machine :M-verify :predicate :verification
            :field :post-join-digest :not :stale}]}}}"#,
-        r#"{:extracted {}
+        r#"{:extracted
+ {:live-install-table {:evidence-state :known :value {"app.service" "sha256:uj"}
+                       :source "sha256sum" :observed-at "2026-12-03T20:46:00Z"}
+  :record-registry {:evidence-state :known :value ["uj-attempt-0"]
+                    :source "cat attempts.jsonl" :observed-at "2026-12-03T20:46:00Z"}
+  :post-join-digest {:evidence-state :known :value "sha256:def matches the flipped artifact"
+                     :source "sha256sum on the flipped artifact" :observed-at "2026-12-03T20:47:00Z"}}
  :machines
- {:M-flip {:state :base-verified :evidence-state :known
+ {:M-gate {:state :green :evidence-state :known
+           :source "gate report" :observed-at "2026-12-03T20:46:00Z"}
+  :M-flip {:state :base-verified :evidence-state :known
            :source "readlink on the live symlink" :observed-at "2026-12-03T20:47:00Z"}}
  :reference-time "2026-12-03T21:00:00Z"}"#,
     );

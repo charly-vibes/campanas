@@ -13,6 +13,21 @@
 use crate::time::parse_duration;
 use crate::value::{Span, Sym, Value, ValueKind};
 
+/// The canonical machine table, embedded at compile time: the derivation
+/// flags adopters may not drop (dl0.22 — resolved: inherit, never drop) and
+/// the operation-keyed required-check seed (dl0.9) are CHECKER-owned rules
+/// the input table cannot weaken.
+const CANONICAL_TABLE: &str = include_str!("../table.edn");
+
+/// One required check: a machine (optionally pinned to a passing state)
+/// that must appear as a checked precondition for the operation to be
+/// evaluable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequiredCheck {
+    pub machine: Sym,
+    pub state: Option<Sym>,
+}
+
 /// The eight refusal-predicate classes (declaration taxonomy, finding 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PredicateClass {
@@ -190,6 +205,9 @@ fn closed_keys(v: &Value, allowed: &[&str], what: &str) -> Result<(), Refusal> {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct MachineTable {
     pub machines: std::collections::BTreeMap<Sym, MachineDef>,
+    /// Operation-keyed required checks: canonical seed + input-table
+    /// additions (add-only — the canonical entries cannot be dropped).
+    pub required_checks: std::collections::BTreeMap<String, Vec<RequiredCheck>>,
 }
 
 /// Keys a machine-table entry may carry. `:passing`/`:reason-ok-by-op` are
@@ -204,6 +222,52 @@ const MACHINE_ENTRY_KEYS: &[&str] = &[
     "passing",
     "reason-ok-by-op",
 ];
+
+/// Parse an `:required-checks` map: operation kind → vector of
+/// `{:machine … :state …?}` entries. Input-table entries must reference
+/// machines the input declares; canonical entries are trusted (they may
+/// name machines a minimal table does not carry — the required check is
+/// then unsatisfiable and refuses at compare time, which is the honest
+/// verdict for a declaration that cannot meet the canonical set).
+fn parse_required_checks(
+    v: &Value,
+    machines: &std::collections::BTreeMap<Value, Value>,
+    trusted: bool,
+    source: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<RequiredCheck>>, Refusal> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(m) = v.as_map() else {
+        return Err(Refusal::presence(v, format!(
+            "{source}: :required-checks must be a map of operation kind to check vectors"
+        )));
+    };
+    for (op, checks) in m {
+        let op = op.as_sym().map(|s| s.name.clone()).ok_or_else(|| {
+            Refusal::presence(op, format!("{source}: :required-checks keys must be operation kinds"))
+        })?;
+        let entries = checks.as_vector().ok_or_else(|| Refusal::presence(checks, format!(
+            "{source}: :required-checks :{} must be a vector of check entries",
+            op
+        )))?;
+        let mut list = Vec::new();
+        for c in entries {
+            closed_keys(c, &["machine", "state"], &format!("{source}: :required-checks :{} entry", op))?;
+            let machine = c.get("machine").and_then(|m| m.as_sym()).cloned().ok_or_else(|| {
+                Refusal::presence(c, format!("{source}: :required-checks :{} entry missing :machine", op))
+            })?;
+            if !trusted && !machines.keys().any(|k| k.as_sym().is_some_and(|s| *s == machine)) {
+                return Err(Refusal::presence(c, format!(
+                    "{source}: :required-checks :{} names machine {:?} which the table does not declare",
+                    op, machine.name
+                )));
+            }
+            let state = c.get("state").and_then(|s| s.as_sym()).cloned();
+            list.push(RequiredCheck { machine, state });
+        }
+        out.insert(op, list);
+    }
+    Ok(out)
+}
 
 /// Validate the machine table's own shape.
 pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
@@ -373,6 +437,54 @@ pub fn validate_table(v: &Value) -> Result<MachineTable, Refusal> {
             id.clone(),
             MachineDef { kind, outcomes: collected, declared_empty, requires_operator, requires_constraints, passing, reason_ok },
         );
+    }
+    // dl0.22 resolved (required family): adopters inherit the canonical
+    // derivation flags — they may add rules, never drop them. Only flags the
+    // CANONICAL table marks are enforced; adopter outcome/passing
+    // vocabularies legitimately differ and are not baseline-compared.
+    let canonical = crate::read::read(CANONICAL_TABLE)
+        .expect("embedded canonical table parses");
+    let canon_machines = canonical
+        .get("machines")
+        .and_then(|m| m.as_map())
+        .expect("canonical table carries :machines");
+    for (id, cdef) in canon_machines {
+        let Some(name) = id.as_sym().map(|s| s.name.clone()) else { continue };
+        let Some(def) = machines.iter().find(|(k, _)| k.as_sym().is_some_and(|s| s.name == name)).map(|(_, d)| d) else {
+            continue;
+        };
+        let canon_kind = cdef.get("kind").and_then(|k| k.as_sym()).map(|s| s.name.clone());
+        let input_kind = def.get("kind").and_then(|k| k.as_sym()).map(|s| s.name.clone());
+        if canon_kind != input_kind {
+            return Err(Refusal::presence(def, format!(
+                "machine {}: :kind {:?} != canonical {:?} — an adopter table may not re-kind a canonical machine (dl0.22)",
+                name, input_kind, canon_kind
+            )));
+        }
+        for flag in ["requires-operator", "requires-constraints", "declared-empty"] {
+            let canon_true = cdef.get(flag).is_some_and(|f| matches!(f.kind, ValueKind::Bool(true)));
+            let input_true = def.get(flag).is_some_and(|f| matches!(f.kind, ValueKind::Bool(true)));
+            if canon_true && !input_true {
+                return Err(Refusal::presence(def, format!(
+                    "machine {}: canonical derivation flag :{} dropped — an adopter table may add rules, never drop them (dl0.22)",
+                    name, flag
+                )));
+            }
+        }
+    }
+    let nil = Value::Nil();
+    let mut table = table;
+    table.required_checks = parse_required_checks(
+        canonical.get("required-checks").unwrap_or(&nil),
+        machines,
+        true,
+        "canonical table",
+    )?;
+    if let Some(input_rc) = v.get("required-checks") {
+        let input_parsed = parse_required_checks(input_rc, machines, false, "machine table")?;
+        for (op, list) in input_parsed {
+            table.required_checks.entry(op).or_default().extend(list);
+        }
     }
     Ok(table)
 }

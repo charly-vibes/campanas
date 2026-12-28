@@ -191,10 +191,21 @@ fn check_all(
         .and_then(|o| o.get("kind"))
         .map(sym_name)
         .unwrap_or_else(|| "?".into());
+    let risk = declaration
+        .get("operation")
+        .and_then(|o| o.get("risk-class"))
+        .map(sym_name)
+        .unwrap_or_else(|| "?".into());
 
     // C1: kind-keyed required/forbidden barriers (structural, before any
     // precondition evaluation).
     check_kind_barriers(kind.as_str(), barriers, origin_declared(declaration), record)?;
+
+    // Required checks (dl0.9/dl0.22): the operation kind decides which
+    // machines must appear as checked preconditions — canonical seed plus
+    // any input-table additions. Only :low exempts; the exemption is visible
+    // here: a :low declaration skips the set entirely.
+    check_required_checks(declaration, table, kind.as_str(), risk.as_str(), origin_declared(declaration), record)?;
 
     for (barrier_name, barrier) in barriers {
         let barrier_name = sym_name(barrier_name);
@@ -311,6 +322,68 @@ fn check_kind_barriers(kind: &str, barriers: &std::collections::BTreeMap<Value, 
             }
         }
         _ => {} // schema closed-vocabulary check already refused unknown kinds
+    }
+    Ok(())
+}
+
+/// Required checks: each entry must be satisfied by SOME precondition in
+/// ANY barrier — a machine pinned to a state must be named WITH that state
+/// (naming M-gate without requiring :green checks nothing).
+fn check_required_checks(
+    declaration: &Value,
+    table: &MachineTable,
+    kind: &str,
+    risk: &str,
+    origin: Option<Origin>,
+    record: &Value,
+) -> Result<(), Box<RefusalVerdict>> {
+    if risk == "low" {
+        return Ok(());
+    }
+    let Some(entries) = table.required_checks.get(kind) else {
+        return Ok(());
+    };
+    let preconditions: Vec<&Value> = declaration
+        .get("barriers")
+        .and_then(|b| b.as_map())
+        .map(|barriers| {
+            barriers
+                .values()
+                .filter_map(|b| b.get("preconditions").and_then(|p| p.as_vector()))
+                .flatten()
+                .collect()
+        })
+        .unwrap_or_default();
+    for entry in entries {
+        let satisfied = preconditions.iter().any(|p| {
+            let machine_ok = p.get("machine").and_then(|m| m.as_sym()) == Some(&entry.machine);
+            let state_ok = match &entry.state {
+                None => true,
+                Some(s) => p.get("state").and_then(|v| v.as_sym()) == Some(s),
+            };
+            machine_ok && state_ok
+        });
+        if !satisfied {
+            let what = match &entry.state {
+                Some(s) => format!(
+                    " — a precondition naming {} must require :{} (naming the machine without its passing state checks nothing)",
+                    entry.machine.name, s.name
+                ),
+                None => " — no barrier names it".to_string(),
+            };
+            return Err(refuse(
+                Some(entry.machine.clone()),
+                "inv-1",
+                PredicateClass::Presence,
+                EvidenceState::Declared,
+                format!(
+                    "inv-1 (machine {}): operation :{} at risk-class :{} requires a check on {} (required-checks){}",
+                    entry.machine.name, kind, risk, entry.machine.name, what
+                ),
+                origin,
+                record,
+            ));
+        }
     }
     Ok(())
 }

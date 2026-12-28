@@ -58,10 +58,28 @@ fn bogart_table() -> Value {
             (k("M-build"), admission(&["refused", "built"], &["built"])),
             (k("M-gate"), admission(&["refused", "green", "red"], &["green"])),
             (k("M-config"), admission(&["refused", "matched", "mismatched"], &["matched"])),
-            (k("M-install"), admission(&["refused", "installed", "activated"], &["installed", "activated"])),
+            // dl0.22: adopters inherit the canonical derivation flags —
+            // M-install :requires-constraints, M-record :requires-operator.
+            (
+                k("M-install"),
+                map(vec![
+                    (k("kind"), k("admission")),
+                    (k("outcomes"), set(vec![k("refused"), k("installed"), k("activated")])),
+                    (k("passing"), vec(vec![k("installed"), k("activated")])),
+                    (k("requires-constraints"), Value::Bool(true)),
+                ]),
+            ),
             (k("M-flip"), admission(&["refused", "applied", "noop"], &["applied"])),
             (k("M-verify"), admission(&["refused", "passed", "failed"], &["passed"])),
-            (k("M-record"), admission(&["refused", "appended"], &["appended"])),
+            (
+                k("M-record"),
+                map(vec![
+                    (k("kind"), k("admission")),
+                    (k("outcomes"), set(vec![k("refused"), k("appended")])),
+                    (k("passing"), vec(vec![k("appended")])),
+                    (k("requires-operator"), Value::Bool(true)),
+                ]),
+            ),
             (k("M-docs"), declared_empty()),
         ]),
     )])
@@ -145,11 +163,33 @@ fn vandelay_table() -> Value {
     map(vec![(
         k("machines"),
         map(vec![
-            (k("M-install"), admission(&["refused", "installed", "activated"], &["installed", "activated"])),
+            // dl0.22: canonical derivation flags inherited, never dropped.
+            // The mirror also gains M-gate: the required-check rules (dl0.9)
+            // demand a gate check on a high-risk deploy, so the honest
+            // adopter adds the gate machine + check rather than skipping the
+            // canonical set (the adoption path dl0.26/dl0.27 wire for real).
+            (k("M-gate"), admission(&["refused", "green", "red"], &["green"])),
+            (
+                k("M-install"),
+                map(vec![
+                    (k("kind"), k("admission")),
+                    (k("outcomes"), set(vec![k("refused"), k("installed"), k("activated")])),
+                    (k("passing"), vec(vec![k("installed"), k("activated")])),
+                    (k("requires-constraints"), Value::Bool(true)),
+                ]),
+            ),
             (k("M-config"), admission(&["refused", "matched", "mismatched"], &["matched"])),
             (k("M-flip"), admission(&["refused", "base-verified", "applied", "noop"], &["base-verified", "applied"])),
             (k("M-verify"), admission(&["refused", "passed", "failed"], &["passed"])),
-            (k("M-record"), admission(&["refused", "appended"], &["appended"])),
+            (
+                k("M-record"),
+                map(vec![
+                    (k("kind"), k("admission")),
+                    (k("outcomes"), set(vec![k("refused"), k("appended")])),
+                    (k("passing"), vec(vec![k("appended")])),
+                    (k("requires-operator"), Value::Bool(true)),
+                ]),
+            ),
             (k("M-docs"), declared_empty()),
         ]),
     )])
@@ -160,6 +200,10 @@ fn vandelay_table() -> Value {
 /// name absent on the host is a refusal, never a skip), bounded pinned read
 /// after the atomic flip.
 fn vandelay_declaration() -> Value {
+    // The honest adopter declaration under the required-check rules
+    // (dl0.9): gate + config + verify + record all checked — vandelay's
+    // real release_flip.sh gains the gate and record checks when the
+    // canonical rules wire (dl0.26/dl0.27 track that).
     map(vec![
         (
             k("operation"),
@@ -174,6 +218,38 @@ fn vandelay_declaration() -> Value {
                         (k("epistemic-class"), k("declarable")),
                         (k("evidence-state"), k("declared")),
                         (k("value"), Value::Str("sha256:base".into())),
+                    ]),
+                ),
+                (
+                    k("gate-set"),
+                    map(vec![
+                        (k("epistemic-class"), k("declarable")),
+                        (k("evidence-state"), k("declared")),
+                        (k("value"), vec(vec![k("test-suite")])),
+                    ]),
+                ),
+                (
+                    k("attempt-id"),
+                    map(vec![
+                        (k("epistemic-class"), k("decided")),
+                        (k("evidence-state"), k("declared")),
+                        (k("value"), Value::Str("vandelay-attempt-3".into())),
+                    ]),
+                ),
+                (
+                    k("principal"),
+                    map(vec![
+                        (k("epistemic-class"), k("observable")),
+                        (k("evidence-state"), k("observed")),
+                        (k("value"), Value::Str("operator-1".into())),
+                    ]),
+                ),
+                (
+                    k("session-kind"),
+                    map(vec![
+                        (k("epistemic-class"), k("observable")),
+                        (k("evidence-state"), k("observed")),
+                        (k("value"), Value::Str("ssh".into())),
                     ]),
                 ),
                 (
@@ -202,6 +278,12 @@ fn vandelay_declaration() -> Value {
                         k("preconditions"),
                         vec(vec![
                             map(vec![
+                                (k("machine"), k("M-gate")),
+                                (k("state"), k("green")),
+                                (k("predicate"), k("non-empty-set")),
+                                (k("field"), k("gate-set")),
+                            ]),
+                            map(vec![
                                 (k("machine"), k("M-flip")),
                                 // P2 (inv-2): the flip is locked, so the barrier
                                 // asserts the lock-held state — release_flip.sh
@@ -221,6 +303,7 @@ fn vandelay_declaration() -> Value {
                                 (k("machine"), k("M-verify")),
                                 (k("predicate"), k("feasibility")),
                                 (k("wait"), k("pinned-read")),
+                                (k("expect"), Value::Str("healthz 200".into())),
                                 (
                                     k("bounds"),
                                     map(vec![
@@ -228,6 +311,11 @@ fn vandelay_declaration() -> Value {
                                         (k("on-expiry"), k("refuse")),
                                     ]),
                                 ),
+                            ]),
+                            map(vec![
+                                (k("machine"), k("M-record")),
+                                (k("predicate"), k("presence")),
+                                (k("field"), k("attempt-id")),
                             ]),
                         ]),
                     ),
@@ -418,9 +506,13 @@ fn e1_bundle(configs: &str) -> String {
                                    :source \"readlink\" :observed-at \"2026-12-03T00:00:00Z\"}}
             :installed-configs {{:evidence-state :known :value {{{configs}}}
                                  :source \"hash\" :observed-at \"2026-12-03T00:00:00Z\"}}
-            :pinned-read {{:evidence-state :known :value \"ok\"
-                           :source \"curl\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
-          :machines {{:M-flip {{:state :base-verified :evidence-state :known
+            :pinned-read {{:evidence-state :known :value \"healthz 200\"
+                           :source \"curl\" :observed-at \"2026-12-03T00:00:00Z\"}}
+            :record-registry {{:evidence-state :known :value [\"vandelay-attempt-1\" \"vandelay-attempt-2\"]
+                               :source \"cat attempts.jsonl\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
+          :machines {{:M-gate {{:state :green :evidence-state :known
+                                :source \"gate report\" :observed-at \"2026-12-03T00:00:00Z\"}}
+                      :M-flip {{:state :base-verified :evidence-state :known
                                 :source \"probe\" :observed-at \"2026-12-03T00:00:00Z\"}}}}
           :reference-time \"2026-12-03T12:00:00Z\"}}"
     )

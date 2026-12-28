@@ -64,6 +64,21 @@
   :M-docs       {:kind :admission :outcomes #{:generated-from-probe :stale-detected}
                  :passing [:generated-from-probe]}}
 
+ ;; Required checks (dl0.9, P3 required-set derivation — the table owns it):
+ ;; the operation kind decides which machines must appear as CHECKED
+ ;; preconditions. :M-gate is required with its passing state pinned —
+ ;; naming M-gate without requiring :green checks nothing (the deploy-no-gate
+ ;; family). Only :low exempts (vandelay's runbook shape); adopter tables may
+ ;; add entries, never drop canonical ones (dl0.22).
+ :required-checks
+ {:deploy    [{:machine :M-gate :state :green}
+              {:machine :M-config}
+              {:machine :M-verify}
+              {:machine :M-record}]
+  :bootstrap [{:machine :M-flip :state :never-live}]
+  :rollback  [{:machine :M-restore} {:machine :M-verify}]
+  :rehearsal []}
+
  :invariants
  [{:id "inv-1"  :predicate :enforcement   :name "refusal before mutation"}
   {:id "inv-2"  :predicate :consistency   :name "check under lock"}

@@ -33,7 +33,7 @@ fn declaration_text(digest: &str, gate_set: &str) -> String {
     // top map + :operation + :fields + two field maps + :barriers + :flip
     // + :preconditions vector + four precondition maps.
     format!(
-        "{{:operation {{:kind :deploy :risk-class :high}}
+        "{{:operation {{:kind :deploy :risk-class :low}}
           :fields {{
             :install-digest {{:epistemic-class :declarable :evidence-state :declared :value \"{digest}\"}}
             :gate-set {{:epistemic-class :declarable :evidence-state :declared :value {gate_set}}}
@@ -169,7 +169,7 @@ fn non_empty_set_ignores_extracted_surfaces() {
     // with no :extracted surfaces at all is still fine for this barrier.
     let t = validate_table(&read(&table_text()).unwrap()).unwrap();
     let d = read(
-        "{:operation {:kind :deploy :risk-class :high}
+        "{:operation {:kind :deploy :risk-class :low}
           :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared
                               :value #{:test-suite}}}
           :barriers {:flip {:kind :locked
@@ -193,7 +193,7 @@ fn feasibility_missing_surface_refuses_in_p2() {
     // named surface carries no evidence refuses (fail-closed).
     let t = validate_table(&read(&table_text()).unwrap()).unwrap();
     let d = read(
-        "{:operation {:kind :deploy :risk-class :high}
+        "{:operation {:kind :deploy :risk-class :low}
           :fields {:pinned {:epistemic-class :observable :evidence-state :observed
                             :value \"pt2m\"}}
           :barriers {:flip {:kind :locked
@@ -279,7 +279,7 @@ fn malformed_bundle_entry_refuses_presence() {
 /// A minimal locked-flip declaration plus one extra declared field.
 fn scan_decl(notepad_value: &str) -> String {
     format!(
-        "{{:operation {{:kind :deploy :risk-class :high}}
+        "{{:operation {{:kind :deploy :risk-class :low}}
           :fields {{
             :gate-set {{:epistemic-class :declarable :evidence-state :declared :value #{{:test-suite}}}}
             :notepad  {{:epistemic-class :declarable :evidence-state :declared :value \"{notepad_value}\"}}
@@ -341,7 +341,7 @@ fn inv15_benign_payload_proceeds() {
 /// the shape-derived inv-6 — even with no secret-shaped names anywhere.
 #[test]
 fn inv15_mutually_exclusive_overlap_refuses_as_inv15() {
-    let d_text = "{:operation {:kind :deploy :risk-class :high}
+    let d_text = "{:operation {:kind :deploy :risk-class :low}
       :fields {:vault-path {:epistemic-class :declarable :evidence-state :declared :value #{:creds-file}}}
       :barriers {:flip {:kind :locked
         :preconditions [{:machine :M-config :state :matched :predicate :consistency
@@ -367,7 +367,7 @@ fn inv15_mutually_exclusive_overlap_refuses_as_inv15() {
 
 fn pin_decl(digest: &str) -> String {
     format!(
-        "{{:operation {{:kind :deploy :risk-class :high :flip-tool :release-flip}}
+        "{{:operation {{:kind :deploy :risk-class :low :flip-tool :release-flip}}
           :fields {{
             :flip-tool-pin {{:epistemic-class :declarable :evidence-state :declared
                              :value {{:tool \"release_flip.sh\" :version \"3.1.4\" :digest \"{digest}\"}}}}

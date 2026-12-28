@@ -47,16 +47,19 @@ fn run(args: &[&str]) -> (i32, String, String) {
 const TABLE: &str = "{:machines {
   :M-gate   {:kind :admission :outcomes #{:refused :green :red} :passing [:green]}
   :M-config {:kind :admission :outcomes #{:refused :matched :mismatched} :passing [:matched]}}}";
+/// :risk-class :low (DISPOSITION.md): the CLI suite pins the §CLI contract —
+/// exit codes, verdict shapes, file:line origins — not the required-check
+/// set, which verdict_cases + the liveness mirrors pin.
 
 /// Minimal deploy: gate green + non-empty gate set. No bundle needed.
-const DECL_PROCEED: &str = "{:operation {:kind :deploy :risk-class :high}
+const DECL_PROCEED: &str = "{:operation {:kind :deploy :risk-class :low}
   :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
   :barriers {:flip {:kind :locked :preconditions [
     {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}";
 
 /// Same shape as the proceed declaration, but the bundle observes the gate
 /// :red while the barrier requires :green — a refusal verdict.
-const DECL_REFUSE: &str = "{:operation {:kind :deploy :risk-class :high}
+const DECL_REFUSE: &str = "{:operation {:kind :deploy :risk-class :low}
   :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
   :barriers {:flip {:kind :locked :preconditions [
     {:machine :M-gate :state :green :predicate :non-empty-set :field :gate-set}]}}}";
@@ -86,7 +89,7 @@ fn proceed_exits_0_with_verdict_on_stdout() {
     assert_eq!(code, 0, "proceed exits 0 (stderr: {stderr})");
     assert_eq!(
         stdout.trim_end(),
-        "(proceed {:record-event {:attempt nil :operation {:kind :deploy :risk-class :high}}})",
+        "(proceed {:record-event {:attempt nil :operation {:kind :deploy :risk-class :low}}})",
         "stdout carries exactly the §Core proceed verdict"
     );
     assert!(stderr.is_empty(), "proceed writes nothing to stderr: {stderr}");
@@ -129,7 +132,7 @@ fn schema_refusal_names_declaration_file_line() {
     let dir = tmpdir("schema-origin");
     let table = write(&dir, "table.edn", TABLE);
     // Line 4 holds the precondition whose :machine is not in the table.
-    let decl = write(&dir, "decl.edn", "{:operation {:kind :deploy :risk-class :high}
+    let decl = write(&dir, "decl.edn", "{:operation {:kind :deploy :risk-class :low}
   :fields {:gate-set {:epistemic-class :declarable :evidence-state :declared :value #{:test-suite}}}
   :barriers {:flip {:kind :locked :preconditions [
     {:machine :M-nowhere :state :green :predicate :non-empty-set :field :gate-set}]}}}");
@@ -153,7 +156,7 @@ fn inv6_refusal_names_declared_side_file_line() {
     let dir = tmpdir("inv6-origin");
     let table = write(&dir, "table.edn", TABLE);
     // Line 2 holds the declared value the comparison is anchored on.
-    let decl = write(&dir, "decl.edn", "{:operation {:kind :deploy :risk-class :high}
+    let decl = write(&dir, "decl.edn", "{:operation {:kind :deploy :risk-class :low}
   :fields {:config {:epistemic-class :declarable :evidence-state :declared :value #{:a :b :c}}}
   :barriers {:flip {:kind :locked :preconditions [
     {:machine :M-config :state :matched :predicate :consistency :declared :config :extracted :config}]}}}");
