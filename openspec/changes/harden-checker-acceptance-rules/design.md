@@ -27,6 +27,11 @@ proposed defaults and marks where a decision flips tasks.
 
 ## Decisions
 
+- **Rehearsal carve-out (Open Question 1, resolved during apply)**: the
+  rehearsal base has NO required-check entries (`:rehearsal []`), and the
+  default-safety drill default stays legal on `:low`-risk work only —
+  c5's rehearsal shape keeps it, a high-risk deploy's verification may
+  not stand on a default (dl0.7 wins the dl0.7/dl0.8 disagreement).
 - **Passing states are table-declared, not inferred**: each machine's table
   entry gains an explicit `:passing` outcome subset. Inference from machine
   kind was rejected — `:expired-refused` shows the same outcome keyword can be
@@ -34,6 +39,11 @@ proposed defaults and marks where a decision flips tasks.
   keeps adoption tables honest. Canonical table updated first; adopter tables
   inherit the canonical default and may extend, never shrink (dl0.22
   direction).
+  **Amended during apply (see DISPOSITION.md)**: inheritance is EXPLICIT per
+  adopter — by-name defaulting (an adopter `:passed` matching canonical
+  `:pass`) would silently adopt a mismatched vocabulary, so every non-
+  declared-empty machine in every mirror declares its own `:passing`; the
+  schema requires it. `:declared-empty` machines stay exempt.
 - **Evidence allowlists are per-predicate constants** in the checker, mirroring
   the corpus's evidence family: `:verification` keeps its broader contract;
   `:authorization`/`:presence`/`:non-empty-set` accept `:known`-shaped
